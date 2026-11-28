@@ -18,7 +18,7 @@ jobs:
         # The matrix axis is PHP version rather than anything else: proving that current
         # syntax is still understood is the standing regression guard on the decision to own
         # this engine, and a fixture is the only thing that would tell us if it lapsed.
-        php: ['8.4', '8.5']
+        php: ['8.4', '8.5', '8.6']
 
     name: PHP ${{ matrix.php }}
 
