@@ -62,7 +62,12 @@ final class DispatchesCommand extends IndexedFrameworkCommand
         // The index's name table is exactly the right narrowing here: a file that dispatches
         // this class mentions it, and one that does not cannot. Nothing is excluded that could
         // have matched, and the corpus is not parsed.
-        $paths = $context->index()->store->pathsMentioning($context->project->root, [$this->shortName($record->fqn)]);
+        // Every event provider too: its `$listen` may name the event as a quoted string, which
+        // is no mention in the index (#166).
+        $paths = array_values(array_unique([
+            ...$context->index()->store->pathsMentioning($context->project->root, [$this->shortName($record->fqn)]),
+            ...$context->index()->store->pathsMentioning($context->project->root, ['EventServiceProvider']),
+        ]));
 
         $reader = new DispatchReader(new ClassSource($context->project, $graph, $context->locator));
         $reader->read($record->fqn, $paths, static fn (string $path): string => $context->project->path($path));
