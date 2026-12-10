@@ -21,6 +21,11 @@ final class ImplementorsCommand extends RelationCommand
         return [SymbolKind::InterfaceType, 'for the classes that extend it: exocomp subclasses %1$s'];
     }
 
+    protected function edges(): array
+    {
+        return ['implements', 'extends'];
+    }
+
     protected function noun(int $count): string
     {
         return $count === 1 ? 'implementor' : 'implementors';

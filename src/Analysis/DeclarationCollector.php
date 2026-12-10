@@ -224,12 +224,11 @@ final class DeclarationCollector
      * files holding a schema's entire history. The members are the same members; only the way
      * in is different.
      *
-     * The FQN is the spelling PHP itself uses for these, and it is deliberately not unique:
-     * it is a label for a reader, never an address to pass back in.
+     * The FQN is its file and line, {@see AnonymousClass::nameAt()}, which `show` accepts back.
      */
     public function anonymousDeclaration(Stmt\Class_ $node): Declaration
     {
-        return $this->classLikeDeclaration($node, 'class@anonymous', 'class@anonymous');
+        return $this->classLikeDeclaration($node, 'class@anonymous', AnonymousClass::nameAt($this->file->displayPath, $node->getStartLine()));
     }
 
     private function classLikeDeclaration(Stmt\ClassLike $node, string $name, string $fqn): Declaration

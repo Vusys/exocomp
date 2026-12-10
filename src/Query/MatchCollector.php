@@ -6,6 +6,7 @@ namespace Vusys\Exocomp\Query;
 
 use PhpParser\Node;
 use PhpParser\NodeVisitorAbstract;
+use Vusys\Exocomp\Analysis\AnonymousClass;
 use Vusys\Exocomp\Analysis\FileAnalysis;
 use Vusys\Exocomp\Index\SymbolGraph;
 use Vusys\Exocomp\Inference\ReferenceScanner;
@@ -60,7 +61,7 @@ final class MatchCollector extends NodeVisitorAbstract
         }
 
         if ($node instanceof Node\Stmt\ClassLike) {
-            $this->classes[] = [$node, $node->namespacedName?->toString() ?? $node->name?->toString() ?? '(anonymous)'];
+            $this->classes[] = [$node, $node->namespacedName?->toString() ?? $node->name?->toString() ?? AnonymousClass::nameAt($this->analysis?->file->displayPath ?? '', $node->getStartLine())];
         }
 
         if ($node instanceof Node\FunctionLike) {

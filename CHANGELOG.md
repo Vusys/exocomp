@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **An anonymous class is named by its file and line, and the inheritance queries list it** (#172). Every anonymous class was `(anonymous)`, so `callers-of` treated every migration's `up()` as one caller and kept only the first: 9 of 11 migrations calling `Ninja::isHosted()` in Invoice Ninja were missing, with no note. An anonymous class is now `class@anonymous:database/migrations/x.php:6`, in the style of a closure's `{closure:…}`, and `show` accepts that name back (`show 'class@anonymous:database/migrations/x.php:6::up'`). `subclasses`, `implementors` and `traits-users` also list anonymous classes, which they left out silently: `subclasses 'Illuminate\Database\Migrations\Migration'` answered 8 where 321 classes extend it.
+
 ## [0.10.3] - 2026-12-10
 
 ### Fixed

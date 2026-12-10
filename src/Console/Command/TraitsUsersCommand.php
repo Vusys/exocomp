@@ -21,6 +21,11 @@ final class TraitsUsersCommand extends RelationCommand
         return [SymbolKind::TraitType, 'for the classes that extend it: exocomp subclasses %1$s; for an interface: exocomp implementors %1$s'];
     }
 
+    protected function edges(): array
+    {
+        return ['uses', 'extends'];
+    }
+
     protected function noun(int $count): string
     {
         return $count === 1 ? 'user' : 'users';

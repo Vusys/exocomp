@@ -104,7 +104,7 @@ final class TrustworthyAnswersTest extends TestCase
 
         $this->assertSame(0, $run->exitCode);
         $this->assertSame([
-            '1 subclass of Fixtures\TierA\AbstractBase',
+            '2 subclasses of Fixtures\TierA\AbstractBase',
             'note: nothing is declared as "AbstractBase" — answered Fixtures\TierA\AbstractBase instead',
         ], array_slice($run->lines(), 0, 2));
         $this->assertStringNotContainsString('outside the indexed source roots', $run->output);

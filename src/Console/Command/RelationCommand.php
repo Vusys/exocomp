@@ -7,6 +7,7 @@ namespace Vusys\Exocomp\Console\Command;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
+use Vusys\Exocomp\Analysis\Declaration;
 use Vusys\Exocomp\Console\CommandContext;
 use Vusys\Exocomp\Console\IndexedCommand;
 use Vusys\Exocomp\Index\SymbolGraph;
@@ -16,6 +17,7 @@ use Vusys\Exocomp\Output\Row;
 use Vusys\Exocomp\Output\Section;
 use Vusys\Exocomp\Project\AmbiguousName;
 use Vusys\Exocomp\Project\SymbolNotFound;
+use Vusys\Exocomp\Symbol\Identifier;
 use Vusys\Exocomp\Symbol\SymbolKind;
 use Vusys\Exocomp\Symbol\SymbolRef;
 
@@ -93,7 +95,9 @@ abstract class RelationCommand extends IndexedCommand
             ));
         }
 
-        $records = $this->relatives($graph, $fqn, ! $this->boolOption($input, 'direct'));
+        $recursive = ! $this->boolOption($input, 'direct');
+        $records = $this->relatives($graph, $fqn, $recursive);
+        $records = [...$records, ...$this->anonymousRelatives($graph, $context, [$fqn, ...array_map(static fn (SymbolRecord $record): string => $record->fqn, $recursive ? $records : [])], $recursive)];
         $width = $this->addressWidth($records);
 
         [$kept, $elided] = $context->budget->apply(array_map(
@@ -108,6 +112,92 @@ abstract class RelationCommand extends IndexedCommand
             notes: [...$notes, ...$context->notes()],
             found: $records !== [],
         );
+    }
+
+    /**
+     * The edge kinds that make a class one of the relatives: the first is the direct relation,
+     * the rest are followed down from there, as {@see SymbolGraph} follows them.
+     *
+     * @return non-empty-list<string>
+     */
+    abstract protected function edges(): array;
+
+    /**
+     * Anonymous classes related to the subject or to one of its named relatives. They are not
+     * in the index, which records declarations by name, so the files mentioning one of those
+     * names and writing `new class` are read for them. A Laravel migration is one, and left out
+     * the answer said "8 subclasses" of `Migration` where 313 more extended it.
+     *
+     * @param  list<string>  $related
+     * @return list<SymbolRecord>
+     */
+    private function anonymousRelatives(SymbolGraph $graph, CommandContext $context, array $related, bool $recursive): array
+    {
+        $folded = array_fill_keys(array_map(Identifier::fold(...), $related), true);
+        $kinds = $recursive ? $this->edges() : [$this->edges()[0]];
+        $paths = [];
+
+        foreach ($related as $fqn) {
+            foreach ($graph->pathsMentioning($this->shortName($fqn)) as $path) {
+                $paths[$path] = true;
+            }
+        }
+
+        $found = [];
+
+        foreach (array_keys($paths) as $path) {
+            $absolute = $context->project->root.'/'.$path;
+            $source = @file_get_contents($absolute);
+
+            if ($source === false || preg_match('/\bnew\s+(#\[.*?\]\s*)*(readonly\s+)?class\b/is', $source) !== 1) {
+                continue;
+            }
+
+            foreach ($context->locator->analyse($absolute)->anonymousClasses as $anonymous) {
+                $class = $anonymous->declaration;
+
+                if ($class === null || ! $this->relates($class, $kinds, $folded)) {
+                    continue;
+                }
+
+                $found[] = new SymbolRecord(
+                    path: $path,
+                    fqn: $class->fqn,
+                    name: $class->name,
+                    kind: $class->kind,
+                    owner: null,
+                    line: $class->startLine,
+                    endLine: $class->endLine,
+                    column: $class->startColumn,
+                    signature: $class->signature,
+                    fullSignature: $class->fullSignature,
+                    modifiers: implode(' ', $class->modifiers),
+                    isPromoted: false,
+                    hasBody: true,
+                );
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * @param  list<string>  $kinds
+     * @param  array<string, true>  $folded
+     */
+    private function relates(Declaration $class, array $kinds, array $folded): bool
+    {
+        $targets = ['extends' => $class->extends, 'implements' => $class->implements, 'uses' => $class->traits];
+
+        foreach ($kinds as $kind) {
+            foreach ($targets[$kind] ?? [] as $target) {
+                if (isset($folded[Identifier::fold($target)])) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

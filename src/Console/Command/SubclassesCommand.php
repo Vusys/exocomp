@@ -15,6 +15,11 @@ final class SubclassesCommand extends RelationCommand
         return $graph->subclasses($fqn, $recursive);
     }
 
+    protected function edges(): array
+    {
+        return ['extends'];
+    }
+
     protected function noun(int $count): string
     {
         return $count === 1 ? 'subclass' : 'subclasses';
