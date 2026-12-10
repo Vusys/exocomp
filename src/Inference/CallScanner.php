@@ -286,11 +286,13 @@ final class CallScanner extends NodeVisitorAbstract
         $end = $node->getEndFilePos();
         $source = $start < 0 || $end < $start ? '' : $this->analysis->file->slice($start, $end);
         $flat = trim((string) preg_replace('/\s+/', ' ', $source));
+        $site = Analyser::site($node);
+        $position = $site->getStartFilePos();
 
         $this->calls[] = new OutgoingCall(
             path: $this->analysis->file->displayPath,
-            line: $node->getStartLine(),
-            column: $start < 0 ? 1 : $this->analysis->file->columnAt($start),
+            line: $site->getStartLine(),
+            column: $position < 0 ? 1 : $this->analysis->file->columnAt($position),
             kind: $kind,
             target: $target,
             confidence: $confidence,

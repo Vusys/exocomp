@@ -120,7 +120,7 @@ final class Dispatched
                 $sent = self::sent($argument);
 
                 if ($sent !== null) {
-                    $sites[] = new DispatchSite($sent, $sender.'()', $call->getStartLine(), $call->getStartFilePos());
+                    $sites[] = new DispatchSite($sent, $sender.'()', Analyser::site($call)->getStartLine(), Analyser::site($call)->getStartFilePos());
                 }
             }
         }
@@ -154,7 +154,7 @@ final class Dispatched
             // `ProcessOrder::dispatch(…)` sends the class it was called on, and so does
             // `ProcessOrder::withChain([...])->dispatch()`.
             if (! $sendsArgument && (in_array($method, self::STATIC_SENDERS, true) || $method === 'withchain')) {
-                $sites[] = new DispatchSite($class, $spelling, $call->getStartLine(), $call->getStartFilePos());
+                $sites[] = new DispatchSite($class, $spelling, Analyser::site($call)->getStartLine(), Analyser::site($call)->getStartFilePos());
             }
 
             // `Bus::chain([new A, new B])`, `Bus::batch([...])`, `X::withChain([...])`: each job listed.
@@ -163,7 +163,7 @@ final class Dispatched
                     $sent = self::sent($item->value);
 
                     if ($sent !== null) {
-                        $sites[] = new DispatchSite($sent, $spelling, $call->getStartLine(), $call->getStartFilePos());
+                        $sites[] = new DispatchSite($sent, $spelling, Analyser::site($call)->getStartLine(), Analyser::site($call)->getStartFilePos());
                     }
                 }
             }
@@ -174,7 +174,7 @@ final class Dispatched
                 $sent = self::sent($argument);
 
                 if ($sent !== null) {
-                    $sites[] = new DispatchSite($sent, $spelling, $call->getStartLine(), $call->getStartFilePos());
+                    $sites[] = new DispatchSite($sent, $spelling, Analyser::site($call)->getStartLine(), Analyser::site($call)->getStartFilePos());
                 }
             }
 
@@ -186,7 +186,7 @@ final class Dispatched
             $sent = self::sent($argument);
 
             if ($sent !== null) {
-                $sites[] = new DispatchSite($sent, $spelling, $call->getStartLine(), $call->getStartFilePos());
+                $sites[] = new DispatchSite($sent, $spelling, Analyser::site($call)->getStartLine(), Analyser::site($call)->getStartFilePos());
             }
         }
 
@@ -221,8 +221,8 @@ final class Dispatched
                 $sites[] = new DispatchSite(
                     $sent,
                     '->'.$call->name->toString().'()',
-                    $call->getStartLine(),
-                    $call->getStartFilePos(),
+                    Analyser::site($call)->getStartLine(),
+                    Analyser::site($call)->getStartFilePos(),
                     Confidence::Inferred,
                     'sent through a method call, whose receiver type is not checked',
                 );
