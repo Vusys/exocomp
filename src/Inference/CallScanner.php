@@ -180,15 +180,22 @@ final class CallScanner extends NodeVisitorAbstract
         }
 
         $keyword = $this->scope->resolveKeyword($call->class->toString());
-        $owner = $keyword instanceof ResolvedType ? $keyword->fqn : Analyser::resolvedName($call->class);
+        $named = $keyword instanceof ResolvedType ? null : $this->types->classType($call->class, $this->scope);
+        $owner = $keyword instanceof ResolvedType ? $keyword->fqn : $named?->fqn;
 
         if ($owner === null) {
-            $this->record($call, 'static call', null, Confidence::Textual, $keyword->reason);
+            $this->record($call, 'static call', null, Confidence::Textual, $keyword->reason ?? 'not a class name');
 
             return;
         }
 
-        $target = $this->types->callTarget($owner, $call->name->toString(), Confidence::Resolved, 'class name');
+        if ($named instanceof ResolvedType && $this->types->unknownGlobal($owner)) {
+            $this->record($call, 'static call', null, Confidence::Textual, $this->types->whyNowhere($owner));
+
+            return;
+        }
+
+        $target = $this->types->callTarget($owner, $call->name->toString(), $named->confidence ?? Confidence::Resolved, $named->reason ?? 'class name');
         $gate = Identifier::fold($owner) === Identifier::fold(self::GATE) ? $this->gateCheck($call, $call->name->toString(), true, true) : null;
 
         $this->record($call, 'static call', $target->fqn, $target->confidence, $target->reason, $owner, $gate, $target->lands);
@@ -291,7 +298,10 @@ final class CallScanner extends NodeVisitorAbstract
             return;
         }
 
-        $this->record($new, 'new', Analyser::resolvedName($new->class).'::__construct', Confidence::Resolved, 'class name');
+        $class = Analyser::resolvedName($new->class);
+        $aliased = $this->types->aliased($class);
+
+        $this->record($new, 'new', ($aliased->fqn ?? $class).'::__construct', $aliased->confidence ?? Confidence::Resolved, $aliased->reason ?? 'class name');
     }
 
     private function record(Node $node, string $kind, ?string $target, Confidence $confidence, string $reason, ?string $receiver = null, ?GateCheck $gate = null, ?string $lands = null): void

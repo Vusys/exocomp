@@ -39,6 +39,9 @@ final class ReferenceScanner extends NodeVisitorAbstract
 
     private ?Node\Name $namespaceName = null;
 
+    /** @var array<int, true> the names of functions and constants, which no class alias reaches */
+    private array $notClasses = [];
+
     /** @var list<string> */
     private array $classes = [];
 
@@ -214,8 +217,28 @@ final class ReferenceScanner extends NodeVisitorAbstract
             $this->namespaceName = $node->name;
         }
 
-        if ($node instanceof Node\Name && $node !== $this->namespaceName && strcasecmp(Analyser::resolvedName($node), $this->target->owner) === 0) {
+        if ($node instanceof Node\Expr\FuncCall || $node instanceof Node\Expr\ConstFetch) {
+            $this->notClasses[spl_object_id($node->name)] = true;
+        }
+
+        if (! $node instanceof Node\Name || $node === $this->namespaceName) {
+            return false;
+        }
+
+        $resolved = Analyser::resolvedName($node);
+
+        if (strcasecmp($resolved, $this->target->owner) === 0) {
             $this->record($node, 'name', Confidence::Resolved, 'resolved name');
+
+            return false;
+        }
+
+        // `\MailHelper` where Laravel aliases it to the target. The name written is the alias's,
+        // so renaming the class does not rewrite it: never more than `inferred`.
+        $alias = isset($this->notClasses[spl_object_id($node)]) ? null : $this->types->aliased($resolved);
+
+        if ($alias instanceof ResolvedType && strcasecmp((string) $alias->fqn, $this->target->owner) === 0) {
+            $this->record($node, 'name', Confidence::weakest($alias->confidence, Confidence::Inferred), $alias->reason);
         }
 
         return false;
@@ -306,8 +329,8 @@ final class ReferenceScanner extends NodeVisitorAbstract
 
         // A receiver typed as a class that exists nowhere, a missing `use` most often, could be
         // a call on the target under the name that should have been imported.
-        if (! $spelled && $this->types->existsNowhere((string) $type->fqn)) {
-            $this->record($node, $kind, Confidence::Textual, sprintf('%s: no such class is declared anywhere (a missing import?)', $type->fqn));
+        if (! $spelled && ($this->types->existsNowhere((string) $type->fqn) || ($receiver instanceof Node\Name && $this->types->unknownGlobal((string) $type->fqn)))) {
+            $this->record($node, $kind, Confidence::Textual, $this->types->whyNowhere((string) $type->fqn));
 
             return;
         }
@@ -491,7 +514,7 @@ final class ReferenceScanner extends NodeVisitorAbstract
     {
         $keyword = $this->scope->resolveKeyword($name->toString());
 
-        return $keyword ?? ResolvedType::resolvedBy(Analyser::resolvedName($name), 'class name');
+        return $keyword ?? $this->types->classType($name, $this->scope) ?? ResolvedType::resolvedBy(Analyser::resolvedName($name), 'class name');
     }
 
     /**

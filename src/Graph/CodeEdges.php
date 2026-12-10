@@ -10,6 +10,7 @@ use Vusys\Exocomp\Analysis\Analyser;
 use Vusys\Exocomp\Analysis\Declaration;
 use Vusys\Exocomp\Framework\Laravel\AuthModel;
 use Vusys\Exocomp\Framework\Laravel\Binding;
+use Vusys\Exocomp\Framework\Laravel\ClassAliases;
 use Vusys\Exocomp\Framework\Laravel\ContainerReader;
 use Vusys\Exocomp\Index\SymbolGraph;
 use Vusys\Exocomp\Index\SymbolRecord;
@@ -112,7 +113,7 @@ final class CodeEdges
             $container ??= new ContainerReader($graph, $source)->read();
 
             return $container->concreteFor($abstract);
-        }, InstalledFunctions::forProject($this->project), $this->source, AuthModel::lazily($this->project));
+        }, InstalledFunctions::forProject($this->project), $this->source, AuthModel::lazily($this->project), new ClassAliases($this->project));
         $scope = $types->scopeFor($body->classFqn, $body->parentFqn, $body->node, $body->analysis->imports);
         $scanner = new CallScanner($body->analysis, $types, $scope, $this->graph);
 

@@ -13,6 +13,7 @@ use Vusys\Exocomp\Analysis\Import;
 use Vusys\Exocomp\Analysis\LiteralValue;
 use Vusys\Exocomp\Framework\Laravel\AuthModel;
 use Vusys\Exocomp\Framework\Laravel\Binding;
+use Vusys\Exocomp\Framework\Laravel\ClassAliases;
 use Vusys\Exocomp\Framework\Laravel\FacadeResolver;
 use Vusys\Exocomp\Framework\Laravel\LaravelProfile;
 use Vusys\Exocomp\Index\SymbolGraph;
@@ -90,8 +91,9 @@ final readonly class TypeResolver
      *                                in a framework parent or trait can be found and typed
      * @param  (Closure(): array{?string, string})|null  $authUser  the class the signed-in user is,
      *                                                              or null, and why ({@see AuthModel})
+     * @param  ?ClassAliases  $aliases  the global names Laravel aliases to classes
      */
-    public function __construct(private SymbolGraph $graph, private ?Magic $magic = null, private ?Closure $boundTo = null, private ?InstalledFunctions $installed = null, private ?ClassSource $source = null, private ?Closure $authUser = null)
+    public function __construct(private SymbolGraph $graph, private ?Magic $magic = null, private ?Closure $boundTo = null, private ?InstalledFunctions $installed = null, private ?ClassSource $source = null, private ?Closure $authUser = null, private ?ClassAliases $aliases = null)
     {
         $this->docblocks = new DocBlockTypes;
         $this->members = new Members($graph);
@@ -259,10 +261,10 @@ final readonly class TypeResolver
 
     private function staticTarget(Node\Expr\StaticCall $call, Scope $scope): ?string
     {
-        $owner = $this->className($call->class, $scope);
+        $owner = $this->classType($call->class, $scope);
 
-        return $owner !== null && $call->name instanceof Node\Identifier
-            ? $this->callTarget($owner, $call->name->toString(), Confidence::Resolved, 'class name')->fqn
+        return $owner instanceof ResolvedType && $call->name instanceof Node\Identifier
+            ? $this->callTarget((string) $owner->fqn, $call->name->toString(), $owner->confidence, $owner->reason)->fqn
             : null;
     }
 
@@ -749,7 +751,9 @@ final readonly class TypeResolver
         }
 
         $fqn = Analyser::resolvedName($new->class);
-        $type = ResolvedType::resolvedBy($fqn, 'new');
+        $aliased = $this->aliased($fqn);
+        $fqn = $aliased->fqn ?? $fqn;
+        $type = $aliased instanceof ResolvedType ? ResolvedType::of($fqn, $aliased->confidence, 'new; '.$aliased->reason) : ResolvedType::resolvedBy($fqn, 'new');
         $held = $this->boundByConstructor($fqn, $new, $scope, $imports);
 
         return $held === null ? $type : $type->withElements(['*' => $held]);
@@ -1267,13 +1271,90 @@ final readonly class TypeResolver
 
     private function className(Node $class, Scope $scope): ?string
     {
+        return $this->classType($class, $scope)?->fqn;
+    }
+
+    /**
+     * The class a name written in code means, and how sure that is: the class of that name, or
+     * the one a Laravel class alias names, `\MailHelper` for `App\Misc\Mail` (#165). Null for
+     * a name that is not a class, or a keyword naming nothing known.
+     */
+    public function classType(Node $class, Scope $scope): ?ResolvedType
+    {
         if (! $class instanceof Node\Name) {
             return null;
         }
 
         $keyword = $scope->resolveKeyword($class->toString());
 
-        return $keyword instanceof ResolvedType ? $keyword->fqn : Analyser::resolvedName($class);
+        if ($keyword instanceof ResolvedType) {
+            return $keyword->fqn === null ? null : ResolvedType::resolvedBy($keyword->fqn, 'class name');
+        }
+
+        $fqn = Analyser::resolvedName($class);
+
+        return $this->aliased($fqn) ?? ResolvedType::resolvedBy($fqn, 'class name');
+    }
+
+    /**
+     * The class an alias names, for a global name no class is declared as. `AliasLoader` is
+     * an autoloader, so it only ever answers for a name nothing else declares.
+     */
+    public function aliased(string $fqn): ?ResolvedType
+    {
+        $alias = str_contains(ltrim($fqn, '\\'), '\\') ? null : $this->aliases?->of($fqn);
+
+        return $alias instanceof ResolvedType && ! $this->declaresGlobal(ltrim($fqn, '\\')) ? $alias : null;
+    }
+
+    /**
+     * Whether a global class of this name is declared: in the index, by PHP itself, or anywhere
+     * the autoload map reaches.
+     */
+    private function declaresGlobal(string $name): bool
+    {
+        if ($this->graph->classLike($name) instanceof SymbolRecord
+            || class_exists($name, false) || interface_exists($name, false) || trait_exists($name, false) || enum_exists($name, false)) {
+            return true;
+        }
+
+        // A short name is also looked up as any class ending in it, which is not this one.
+        $loaded = $this->source?->load($name);
+
+        return $loaded instanceof LoadedClass && Identifier::fold($loaded->fqn) === Identifier::fold($name);
+    }
+
+    /**
+     * Whether a global class name written as a static receiver, `\MailHelper::send()`, names
+     * nothing: no class of it is indexed or autoloadable, and no alias registers it (#165).
+     * Only a name written in code is asked about; a global class a declared type names, as
+     * `getSwiftMailer(): \Swift_Mailer` does, exists, even where its package loads it itself.
+     */
+    public function unknownGlobal(string $fqn): bool
+    {
+        $fqn = ltrim($fqn, '\\');
+
+        return $this->source instanceof ClassSource && ! str_contains($fqn, '\\') && ! in_array(Identifier::fold($fqn), ['self', 'static', 'parent'], true)
+            && ! $this->aliases?->of($fqn) instanceof ResolvedType && ! $this->declaresGlobal($fqn);
+    }
+
+    /**
+     * Why a call on a class that {@see existsNowhere()} or is an {@see unknownGlobal()} is not
+     * a call on it.
+     */
+    public function whyNowhere(string $fqn): string
+    {
+        $fqn = ltrim($fqn, '\\');
+
+        if (str_contains($fqn, '\\')) {
+            return sprintf('%s: no such class is declared anywhere (a missing import?)', $fqn);
+        }
+
+        $unreadable = $this->aliases?->unreadable();
+
+        return $unreadable === null
+            ? sprintf('%s: no such class is indexed or autoloadable, and no alias registers it', $fqn)
+            : sprintf('%s: no such class is indexed or autoloadable; %s, so it may be one of them', $fqn, $unreadable);
     }
 
     /**
@@ -1568,7 +1649,7 @@ final readonly class TypeResolver
         // a missing `use`, or a template name read as a class. Code calling it would fail, so
         // the call is not a resolved edge to a class that does not exist.
         if ($this->existsNowhere($ownerFqn)) {
-            return CallTarget::none(sprintf('%s: no such class is declared anywhere (a missing import?)', $ownerFqn));
+            return CallTarget::none($this->whyNowhere($ownerFqn));
         }
 
         // Only a class that was read to the end of its ancestry can prove a member is absent.

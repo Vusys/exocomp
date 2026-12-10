@@ -10,6 +10,7 @@ use Vusys\Exocomp\Analysis\Analyser;
 use Vusys\Exocomp\Framework\Laravel\AuthModel;
 use Vusys\Exocomp\Framework\Laravel\Binding;
 use Vusys\Exocomp\Framework\Laravel\BladeSource;
+use Vusys\Exocomp\Framework\Laravel\ClassAliases;
 use Vusys\Exocomp\Framework\Laravel\ContainerReader;
 use Vusys\Exocomp\Index\Index;
 use Vusys\Exocomp\Index\SymbolGraph;
@@ -68,11 +69,12 @@ final class ReferenceFinder
         $shortName = $this->shortName($target->hasMember() ? (string) $target->member : $target->owner);
         $source = new ClassSource($this->project, $graph, $this->locator);
         $container = null;
+        $aliases = new ClassAliases($this->project);
         $types = new TypeResolver($graph, $magic, static function (string $abstract) use (&$container, $graph, $source): ?Binding {
             $container ??= new ContainerReader($graph, $source)->read();
 
             return $container->concreteFor($abstract);
-        }, InstalledFunctions::forProject($this->project), $source, AuthModel::lazily($this->project));
+        }, InstalledFunctions::forProject($this->project), $source, AuthModel::lazily($this->project), $aliases);
 
         // A member the framework lets you call by another name is mentioned by that other name
         // and no other, so the narrowing has to look for both. Getting this wrong would not
@@ -92,7 +94,9 @@ final class ReferenceFinder
         // A trait method's alias is called on the class using the trait, whose file need not
         // mention the trait at all, so for a trait the spelling alone narrows.
         $isTrait = $graph->classLike($target->owner)?->kind === SymbolKind::TraitType;
-        $candidates = $this->candidates($shortName, $spellings, $isTrait ? null : $this->shortName($target->owner));
+        // A class is also mentioned by the names Laravel aliases to it, `\MailHelper`.
+        $aliasNames = $target->hasMember() ? [] : $aliases->namesFor($target->owner);
+        $candidates = $this->candidates($shortName, $spellings, $isTrait ? null : $this->shortName($target->owner), $aliasNames);
 
         if ($target->hasMember() && ! $isTrait) {
             $candidates = $this->withCallables($candidates, $shortName, $this->shortName($target->owner));
@@ -133,7 +137,7 @@ final class ReferenceFinder
             $this->excluded += $scanner->excluded();
         }
 
-        $references = [...$references, ...$this->bladeReferences($target, $graph, $types, $magic, $spellings, $undeclared === null, $eloquent, $shortName)];
+        $references = [...$references, ...$this->bladeReferences($target, $graph, $types, $magic, [...$spellings, ...$aliasNames], $undeclared === null, $eloquent, $shortName)];
 
         if ($includeStrings) {
             $references = [...$references, ...$this->stringReferences($target)];
@@ -391,13 +395,14 @@ final class ReferenceFinder
      * Without the pairing this search took 30 seconds where it takes two.
      *
      * @param  list<string>  $spellings
+     * @param  list<string>  $aliases  other names the class is written as
      * @return list<string>
      */
-    private function candidates(string $primary, array $spellings, ?string $owner): array
+    private function candidates(string $primary, array $spellings, ?string $owner, array $aliases = []): array
     {
         $paths = [];
 
-        foreach ([[$primary], ...array_map(static fn (string $spelling): array => $owner === null ? [$spelling] : [$spelling, $owner], $spellings)] as $names) {
+        foreach ([[$primary], ...array_map(static fn (string $alias): array => [$alias], $aliases), ...array_map(static fn (string $spelling): array => $owner === null ? [$spelling] : [$spelling, $owner], $spellings)] as $names) {
             foreach ($this->index->store->pathsMentioning($this->project->root, $names) as $path) {
                 $paths[$path] = true;
             }
