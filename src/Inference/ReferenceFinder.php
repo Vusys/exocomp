@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Vusys\Exocomp\Inference;
 
 use PhpParser\NodeTraverser;
+use PhpToken;
 use Vusys\Exocomp\Analysis\Analyser;
 use Vusys\Exocomp\Framework\Laravel\AuthModel;
 use Vusys\Exocomp\Framework\Laravel\Binding;
@@ -264,24 +265,35 @@ final class ReferenceFinder
     {
         // Both spellings a PHP string can use for a namespace separator.
         $candidates = array_unique([$needle, str_replace('\\', '\\\\', $needle)]);
+
+        if (array_filter($candidates, static fn (string $candidate): bool => str_contains($contents, $candidate)) === []) {
+            return [];
+        }
+
+        // Only inside a string token, and only as a whole name: `function sync()` and `'async'`
+        // are not the string `'sync'`.
+        $pattern = '/(?<![\w\\\\])(?:'.implode('|', array_map(static fn (string $candidate): string => preg_quote($candidate, '/'), $candidates)).')(?![\w\\\\])/';
         $found = [];
 
-        foreach ($candidates as $candidate) {
-            $offset = 0;
+        foreach (PhpToken::tokenize($contents) as $token) {
+            if (! $token->is([T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE])) {
+                continue;
+            }
 
-            while (($position = strpos($contents, $candidate, $offset)) !== false) {
-                $offset = $position + 1;
-                $before = substr($contents, 0, $position);
-                $line = substr_count($before, "\n") + 1;
-                $lineStart = (int) strrpos("\n".$before, "\n");
-                $text = trim((string) strtok(mb_strcut($contents, $position - min($position, 40), null, 'UTF-8'), "\n"));
+            preg_match_all($pattern, $token->text, $matches, PREG_OFFSET_CAPTURE);
+
+            foreach ($matches[0] as [, $offset]) {
+                $position = $token->pos + $offset;
+                $lineStart = (int) strrpos("\n".substr($contents, 0, $position), "\n");
+                $lines = substr_count($token->text, "\n", 0, $offset);
+                $text = trim(explode("\n", $token->text)[$lines]);
 
                 // Cut on a character boundary. This runs over arbitrary source, so a byte cut
                 // would split a multi-byte character and produce a record that is not valid
                 // UTF-8 — the same fault this tool's own `check` rule exists to catch.
                 $snippet = strlen($text) > 90 ? mb_strcut($text, 0, 90, 'UTF-8').'…' : $text;
 
-                $found[] = [$line, $position - $lineStart + 1, $snippet];
+                $found[] = [$token->line + $lines, $position - $lineStart + 1, $snippet];
             }
         }
 

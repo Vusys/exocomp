@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`references-to --strings` lists only string literals, and shows each one** (#161). Every occurrence of the name in the file was a hit, including method declarations and comments, and the snippet beside it came from the wrong line. A hit is now the name, whole, inside a string token, shown as the literal it is in: `'afterCreated'`, not `er' => [`.
+
 ## [0.10.2] - 2026-11-27
 
 ### Fixed

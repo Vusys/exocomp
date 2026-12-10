@@ -156,6 +156,27 @@ final class TrustworthyAnswersTest extends TestCase
         $this->assertStringContainsString('src/Shared/First.php', $run->output);
     }
 
+    public function test_strings_are_only_string_literals_and_show_the_literal(): void
+    {
+        // `function resync()` is a declaration and `'unresync'` another word; only the two
+        // literals naming it are hits, each shown as written at its own position (#161).
+        $project = $this->project();
+        $project->write('src/Strings/Product.php', "<?php\nnamespace Fixtures\\Strings;\nclass Product\n{\n    public function resync(): string { return 'unresync'; }\n}\n");
+        $project->write('src/Strings/Routes.php', "<?php\nnamespace Fixtures\\Strings;\n// resync, in a comment\nfunction routes(): array\n{\n    return ['/resync' => [Product::class, 'resync']];\n}\n");
+
+        $run = Cli::run(['references-to', 'Fixtures\Strings\Product::resync', '--strings', '--json', '--project', $project->root]);
+        $strings = array_values(array_filter(
+            array_map(static fn (string $line): mixed => json_decode($line, true), $run->lines()),
+            static fn (mixed $record): bool => is_array($record) && ($record['kind'] ?? null) === 'string',
+        ));
+
+        $this->assertSame(0, $run->exitCode);
+        $this->assertSame([
+            "src/Strings/Routes.php:6:15  '/resync'",
+            "src/Strings/Routes.php:6:44  'resync'",
+        ], array_map(static fn (array $record): mixed => $record['text'] ?? null, $strings));
+    }
+
     private function project(): TemporaryProject
     {
         return $this->projects[] = TemporaryProject::copyOfCorpus();
