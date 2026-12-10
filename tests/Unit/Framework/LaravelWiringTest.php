@@ -350,6 +350,45 @@ final class LaravelWiringTest extends TestCase
         $this->assertStringContainsString('scopeClosed()', $output);
     }
 
+    public function test_a_pivot_model_derives_a_singular_table_name(): void
+    {
+        // AsPivot::getTable() uses the singular snake name, not the plural a model gets (#173).
+        $this->project->write('vendor/illuminate/src/Database/Eloquent/Relations/Pivot.php', "<?php\n\nnamespace Illuminate\\Database\\Eloquent\\Relations;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nclass Pivot extends Model {}\n");
+        $this->project->write('app/Wiring/TeamMember.php', "<?php\n\nnamespace App\\Wiring;\n\nuse Illuminate\\Database\\Eloquent\\Relations\\Pivot;\n\nfinal class TeamMember extends Pivot {}\n");
+        $this->project->write('database/migrations/2025_01_01_000000_create_team_member.php', <<<'PHP'
+            <?php
+
+            use Illuminate\Database\Migrations\Migration;
+            use Illuminate\Database\Schema\Blueprint;
+            use Illuminate\Support\Facades\Schema;
+
+            return new class extends Migration
+            {
+                public function up(): void
+                {
+                    Schema::create('team_member', function (Blueprint $table) {
+                        $table->unsignedInteger('team_id');
+                    });
+                }
+            };
+            PHP);
+
+        $table = array_values(array_filter($this->records($this->exocomp(['model', 'App\Wiring\TeamMember', '--only', 'attribute', '--json'])), static fn (array $record): bool => ($record['name'] ?? null) === 'table'));
+
+        $this->assertCount(1, $table);
+        $this->assertSame('team_member', $table[0]['value']);
+        $this->assertSame('inferred', $table[0]['confidence']);
+        $this->assertSame('derived from the class name (a pivot, so singular), and the migrations do create this table', $table[0]['note']);
+    }
+
+    /**
+     * @return list<array<array-key, mixed>>
+     */
+    private function records(Run $run): array
+    {
+        return array_values(array_filter(array_map(static fn (string $line): mixed => json_decode($line, true), $run->lines()), is_array(...)));
+    }
+
     /**
      * @param  list<string>  $arguments
      */

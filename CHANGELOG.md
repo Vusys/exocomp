@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`model` derives a custom pivot model's table the way `Pivot` does** (#173). A model extending `Pivot` (or using `AsPivot`) with no `$table` uses the singular snake-case class name, so `CompanyUser` is `company_user`, not `company_users`. The table is then checked against the migrations under that name, and the note says it was derived as a pivot.
+
 ## [0.10.2] - 2026-11-27
 
 ### Fixed
