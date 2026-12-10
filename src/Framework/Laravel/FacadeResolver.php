@@ -129,31 +129,60 @@ final class FacadeResolver
     /**
      * The concrete class behind an accessor string, and how it was established.
      *
-     * @return array{?string, Confidence, string}
+     * A binding wins over the accessor as written, class name or not: `Gate` returns
+     * `GateContract::class`, and what runs is what the container binds that interface to (#149).
+     * The last element says whether what was found is an interface or an abstract class, which
+     * is a type a call can be checked against but never the code that runs.
+     *
+     * @return array{?string, Confidence, string, bool}
      */
     public function concrete(string $accessor, bool $isClassName): array
     {
-        if ($isClassName) {
-            return [$accessor, Confidence::Resolved, 'the facade names its class directly'];
-        }
-
         $binding = ($this->bindings)($accessor);
 
         if ($binding instanceof Binding && $binding->concrete !== null) {
-            return [$binding->concrete, Confidence::Inferred, sprintf('bound to "%s" in %s', $accessor, $binding->registeredBy ?? 'a service provider')];
+            return [$binding->concrete, Confidence::Inferred, sprintf('bound to "%s" in %s', $accessor, $binding->registeredBy ?? 'a service provider'), $this->abstractness($binding->concrete) !== null];
+        }
+
+        if ($isClassName) {
+            $abstract = $this->abstractness($accessor);
+
+            return [
+                $accessor,
+                Confidence::Resolved,
+                $abstract === null
+                    ? 'the facade names its class directly'
+                    : sprintf('%s is %s, and no service provider read binds it, so what runs is undecided', $accessor, $abstract),
+                $abstract !== null,
+            ];
         }
 
         $core = $this->coreAliases()[$accessor] ?? null;
 
         if ($core !== null) {
-            return [$core, Confidence::Inferred, sprintf('"%s" is a core container alias, read from %s', $accessor, self::APPLICATION)];
+            return [$core, Confidence::Inferred, sprintf('"%s" is a core container alias, read from %s', $accessor, self::APPLICATION), false];
         }
 
         return [
             null,
             Confidence::Textual,
             sprintf('the facade resolves the container key "%s", which nothing in this project or in the framework\'s own alias table binds', $accessor),
+            false,
         ];
+    }
+
+    /**
+     * "an interface" or "abstract" for a class that cannot be what runs, null for one that can.
+     */
+    private function abstractness(string $fqn): ?string
+    {
+        $node = $this->source->load($fqn)?->node;
+
+        return match (true) {
+            $node instanceof Node\Stmt\Interface_ => 'an interface',
+            $node instanceof Node\Stmt\Class_ && $node->isAbstract() => 'abstract',
+            default => null,
+        };
     }
 
     /**

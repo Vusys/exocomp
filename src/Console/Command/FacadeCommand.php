@@ -76,7 +76,12 @@ final class FacadeCommand extends IndexedFrameworkCommand
         }
 
         [$key, $isClassName] = $accessor;
-        [$concrete, $confidence, $because] = $resolver->concrete($key, $isClassName);
+        [$concrete, $confidence, $because, $undecided] = $resolver->concrete($key, $isClassName);
+
+        // An interface or abstract class is a type, not the code that runs (#149).
+        if ($undecided) {
+            $confidence = Confidence::Textual;
+        }
 
         $rows = [new Row(
             file: $facade->path,
@@ -95,17 +100,17 @@ final class FacadeCommand extends IndexedFrameworkCommand
         $unresolved = [];
         // The question is what runs: a facade with no known concrete class, or a method that
         // could not be placed, has not answered it, and the gap is in what could be read.
-        $answered = $concrete !== null;
+        $answered = $concrete !== null && ! $undecided;
 
         if ($ref->hasMember()) {
-            [$found, $missing] = $this->method($source, $facade, $concrete, (string) $ref->member, $confidence);
+            [$found, $missing] = $this->method($source, $facade, $concrete, (string) $ref->member, $confidence, $undecided);
             $sections[] = new Section('method', $found);
             $unresolved = $missing;
             $answered = $found !== [];
         }
 
         return new Result(
-            header: $isClassName
+            header: $isClassName && $concrete === $key && ! $undecided
                 ? sprintf('%s names its class directly', $facade->fqn)
                 : sprintf('%s resolves through the container key "%s"', $facade->fqn, $key),
             sections: $sections,
@@ -169,7 +174,7 @@ final class FacadeCommand extends IndexedFrameworkCommand
      *
      * @return array{list<Row>, list<Row>}
      */
-    private function method(ClassSource $source, LoadedClass $facade, ?string $concrete, string $member, Confidence $confidence): array
+    private function method(ClassSource $source, LoadedClass $facade, ?string $concrete, string $member, Confidence $confidence, bool $undecided): array
     {
         // A facade can declare its own static methods, and the important ones do: `fake()`,
         // `spy()` and `swap()` live on the facade rather than on the class it resolves to.
@@ -195,6 +200,14 @@ final class FacadeCommand extends IndexedFrameworkCommand
         }
 
         $found = $this->declaredMethod($source, $concrete, $member, $confidence, 0);
+
+        // Declared on an interface or abstract class that no binding read replaces: where the
+        // method is described, not what runs.
+        if ($found instanceof Row && $undecided) {
+            $note = sprintf('declared on %s, which is not what runs: what runs is whatever the container binds it to', $concrete);
+
+            return [[], [new Row($found->file, $found->line, $found->column, $found->fqn, $found->kind, $found->text, $found->confidence, $note, $found->extra, $found->carriesAddress)]];
+        }
 
         if ($found instanceof Row) {
             return [[$found], []];

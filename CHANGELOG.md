@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - **A route written with an attribute before the verb is placed** (#163). `Route::middleware('auth')->get('/sync', …)`, and the same with `prefix()`, `name()`, `domain()` or `controller()` first, was shown at the route table, line 0, where the route written verb-first on the line above was placed at its line. What comes before the verb is now read as a group of that one route, so its prefix and name are part of the URI and name it is matched by: `Route::prefix('admin')->get('/edit', …)` is `/admin/edit` at `routes/web.php:9`.
+- **`facade` follows a facade that names an interface to the class bound to it** (#149). `Gate::getFacadeAccessor()` returns `GateContract::class`, and `facade 'Gate::allows'` stopped there: `Illuminate\Contracts\Auth\Access\Gate::allows()`, `resolved`, "the facade names its class directly", exit 0, although an interface method has no body and never runs. An accessor that is a class name is now looked up in the container first, as Laravel does, so a facade whose `getFacadeAccessor()` returns `Reporter::class` runs the `CsvReporter` an `AppServiceProvider` binds it to, `inferred`. Where no binding is read, the facade is `textual`, the note says the interface is unbound and what runs is undecided, the interface method is listed as not resolved, and the exit is `3` (#137). An abstract class is treated the same way. `callers-of`, `references-to`, `calls-from` and `reaches` follow the same binding through a facade call.
 
 ## [0.11.0] - 2026-12-10
 
