@@ -4,6 +4,7 @@ Routes from the table Laravel builds, placed in the route files
 -----
 11 routes
 note: routes read from exocomp-routes.json
+note: 1 route is declared in no route file read, so it is shown at exocomp-routes.json
 
 routes/web.php:6                                      GET|HEAD   /                      closure   answered by a closure, so there is no controller to point at
 routes/web.php:9                                      GET|HEAD   /admin/orders          App\Http\Controllers\OrderController::index

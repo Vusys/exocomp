@@ -9,6 +9,7 @@ use PhpParser\NodeFinder;
 use RuntimeException;
 use Vusys\Exocomp\Analysis\Analyser;
 use Vusys\Exocomp\Index\Index;
+use Vusys\Exocomp\Output\Counted;
 use Vusys\Exocomp\Project\Project;
 use Vusys\Exocomp\Source\ParseFailure;
 use Vusys\Exocomp\Source\SourceFile;
@@ -51,10 +52,12 @@ final class RouteTable
     /**
      * @param  ?string  $given  a `route:list --json` file named on the command line
      * @param  list<RouteDefinition>  $declared  the routes read from the route files, for their positions
+     * @param  list<string>  $unfollowed  where a route file is loaded that was not read, which
+     *                                    may be why a route is not placed
      *
      * @throws RuntimeException when there is no route table to read
      */
-    public static function forProject(Project $project, ?string $given, array $declared, string $routesDirectory): self
+    public static function forProject(Project $project, ?string $given, array $declared, string $routesDirectory, array $unfollowed = []): self
     {
         $cache = $project->path(self::CACHE);
         $listing = $given ?? $project->path(self::LISTING);
@@ -71,7 +74,7 @@ final class RouteTable
             default => throw new RuntimeException(self::noTable(new LaravelProfile()->detect($project)?->version)),
         };
 
-        $table->placeIn($declared);
+        $table->placeIn($declared, $unfollowed);
         $table->checkAge($project, $routesDirectory);
 
         return $table;
@@ -258,24 +261,49 @@ final class RouteTable
      * Gives each route the file and line the route files declare it at, where they can say.
      *
      * @param  list<RouteDefinition>  $declared
+     * @param  list<string>  $unfollowed
      */
-    private function placeIn(array $declared): void
+    private function placeIn(array $declared, array $unfollowed): void
     {
         $positions = [];
+        $computed = [];
 
         foreach ($declared as $route) {
             foreach (explode('|', $route->method) as $verb) {
-                $positions[strtoupper($verb).' '.$this->shape($route->uri)] ??= [$route->path, $route->line];
+                $key = strtoupper($verb).' '.$this->shape($route->uri);
+
+                // Under a computed prefix the URI is not known, so the route is matched by a
+                // pattern, and only to a route answered by the same action.
+                if (str_contains($route->uri, RouteReader::COMPUTED)) {
+                    $computed[] = ['/^'.str_replace(preg_quote(RouteReader::COMPUTED, '/'), '.+', preg_quote($key, '/')).'$/', $route];
+
+                    continue;
+                }
+
+                $positions[$key] ??= [$route->path, $route->line];
             }
         }
+
+        $unplaced = 0;
 
         foreach ($this->routes as $index => $route) {
             if ($route->line !== 0) {
                 continue;
             }
 
+            $position = null;
+
             foreach (explode('|', $route->method) as $verb) {
-                $position = $positions[strtoupper($verb).' '.$this->shape($route->uri)] ?? null;
+                $key = strtoupper($verb).' '.$this->shape($route->uri);
+                $position = $positions[$key] ?? null;
+
+                foreach ($position === null ? $computed : [] as [$pattern, $candidate]) {
+                    if ($candidate->target() === $route->target() && preg_match($pattern, $key) === 1) {
+                        $position = [$candidate->path, $candidate->line];
+
+                        break;
+                    }
+                }
 
                 if ($position !== null) {
                     $this->routes[$index] = new RouteDefinition($route->method, $route->uri, $route->controller, $route->action, $route->name, $route->middleware, $position[0], $position[1], $route->confidence, $route->note);
@@ -283,15 +311,25 @@ final class RouteTable
                     break;
                 }
             }
+
+            if ($position === null) {
+                $unplaced++;
+            }
+        }
+
+        if ($unplaced > 0) {
+            $this->notes[] = sprintf('%s %s declared in no route file read, so %s shown at %s', Counted::of($unplaced, 'route'), $unplaced === 1 ? 'is' : 'are', $unplaced === 1 ? 'it is' : 'they are', $this->source);
+            array_push($this->notes, ...$unfollowed);
         }
     }
 
     /**
-     * A URI with its parameters' names left out: `/orders/{order}` and `/orders/{id}` are one route.
+     * A URI with its parameters' names left out: `/orders/{order}` and `/orders/{id}` are one
+     * route. A computed prefix is kept, to be matched as a pattern.
      */
     private function shape(string $uri): string
     {
-        return (string) preg_replace('/\{[^}]+\}/', '{}', '/'.trim($uri, '/'));
+        return (string) preg_replace('/\{(?!\*\})[^}]+\}/', '{}', '/'.trim($uri, '/'));
     }
 
     /** Route files this much newer than the table are a change; less is a checkout's spread. */

@@ -4,6 +4,7 @@ A route sweep: one verdict per route
 -----
 1 of 9 starting points reach App\Models\Order::save
 note: routes read from exocomp-routes.json
+note: 1 route is declared in no route file read, so it is shown at exocomp-routes.json
 note: middleware the application does not declare (throttle) was not followed; the framework's own aliases and groups are not read
 note: 2 matching routes are answered by a closure rather than a controller, so there is no declaration to start from
 note: a sweep reports the verdict per starting point; ask about one of them directly to see its path and what the walk could not follow

@@ -4,6 +4,7 @@ A route reaching a model write through a job
 -----
 POST /orders (App\Http\Controllers\OrderController::store) reaches App\Models\Order::save in 3 steps; the weakest step is resolved
 note: routes read from exocomp-routes.json
+note: 1 route is declared in no route file read, so it is shown at exocomp-routes.json
 
 app/Http/Controllers/OrderController.php:35:18  method call  →  App\Services\OrderService::place
 app/Services/OrderService.php:15:9              dispatch  →  App\Jobs\ProcessOrder::handle
