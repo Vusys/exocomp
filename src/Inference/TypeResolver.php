@@ -13,6 +13,8 @@ use Vusys\Exocomp\Analysis\Import;
 use Vusys\Exocomp\Analysis\LiteralValue;
 use Vusys\Exocomp\Framework\Laravel\AuthModel;
 use Vusys\Exocomp\Framework\Laravel\Binding;
+use Vusys\Exocomp\Framework\Laravel\FacadeResolver;
+use Vusys\Exocomp\Framework\Laravel\LaravelProfile;
 use Vusys\Exocomp\Index\SymbolGraph;
 use Vusys\Exocomp\Index\SymbolRecord;
 use Vusys\Exocomp\Project\ClassSource;
@@ -73,6 +75,11 @@ final readonly class TypeResolver
     /** Which class beyond the index declares a method, per class and method. */
     private TypeMemo $declaring;
 
+    /** The class behind each facade met, or null for a class that is not one. */
+    private TypeMemo $facaded;
+
+    private ?FacadeResolver $facades;
+
     /**
      * @param  (Closure(string): ?Binding)|null  $boundTo  what the application's providers bind a
      *                                                     class name to, asked only when a
@@ -91,6 +98,8 @@ final readonly class TypeResolver
         $this->eloquent = $magic instanceof Magic ? new EloquentReturns($graph, $this->members, $magic) : null;
         $this->beyond = new TypeMemo;
         $this->declaring = new TypeMemo;
+        $this->facaded = new TypeMemo;
+        $this->facades = $source instanceof ClassSource ? new FacadeResolver($source, $boundTo ?? static fn (string $abstract): ?Binding => null) : null;
     }
 
     /**
@@ -996,6 +1005,11 @@ final readonly class TypeResolver
 
         $type = $this->returnTypeOf($owner, $call->name->toString());
 
+        // `Cart::setCouponCode()` returns what the class behind the facade returns.
+        if (! $type->isKnown()) {
+            $type = $this->facadeReturnType($owner, $call->name->toString()) ?? $type;
+        }
+
         // Eloquent's convention outranks an annotation, never a declaration. The generated
         // `@method static Builder|Order query()` blocks name the bare framework class, which
         // knows nothing of the model, so read literally they ended every chain at `query()`.
@@ -1457,6 +1471,41 @@ final readonly class TypeResolver
         return $declaration === null ? null : CallTarget::at($receiver->fqn.'::'.$name, Confidence::Inferred, sprintf('a local scope of %s, called on its query builder', $receiver->model), $declaration);
     }
 
+    /**
+     * What a call on a receiver of this type calls: a local scope on a model's builder, or else
+     * whatever {@see callTarget()} finds. The one answer `calls-from`, `reaches`, `callers-of`
+     * and `references-to` all give about a method call, so that they agree about it.
+     */
+    public function targetOf(ResolvedType $receiver, string $name): CallTarget
+    {
+        return $this->scopeTarget($receiver, $name)
+            ?? $this->callTarget((string) $receiver->fqn, $name, $receiver->confidence, $receiver->reason);
+    }
+
+    /**
+     * The method a property read runs, when it runs one: an Eloquent relation read as an
+     * attribute, `$order->customer`, or an accessor. Null for a property that is only a value,
+     * which is not a call.
+     */
+    public function propertyTarget(ResolvedType $receiver, string $name): ?CallTarget
+    {
+        $owner = (string) $receiver->fqn;
+
+        if ($this->member($owner, $name, SymbolKind::Property) instanceof SymbolRecord) {
+            return null;
+        }
+
+        $magic = $this->magic?->property($owner, $name);
+        $declaring = $magic?->owner();
+        $method = $magic?->member();
+
+        if (! $magic instanceof MagicMember || $declaring === null || $method === null || ! $this->member($declaring, $method, SymbolKind::Method) instanceof SymbolRecord) {
+            return null;
+        }
+
+        return CallTarget::at($owner.'::'.$method, Confidence::weakest($receiver->confidence, $magic->confidence), $magic->reason, $declaring.'::'.$method);
+    }
+
     public function callTarget(string $ownerFqn, string $name, Confidence $confidence, string $reason): CallTarget
     {
         // A relation: the method is the relation's own where it declares one (`save`, `create`,
@@ -1481,6 +1530,12 @@ final readonly class TypeResolver
 
         if ($declared instanceof SymbolRecord) {
             return CallTarget::at($ownerFqn.'::'.$name, $confidence, $reason, $declared->owner === null ? null : $declared->owner.'::'.$declared->name);
+        }
+
+        $facade = $this->throughFacade($ownerFqn, $name, $confidence);
+
+        if ($facade instanceof CallTarget) {
+            return $facade;
         }
 
         $magic = $this->magic?->method($ownerFqn, $name);
@@ -1528,6 +1583,73 @@ final readonly class TypeResolver
         }
 
         return CallTarget::none($this->whyNoMethod($ownerFqn, $name));
+    }
+
+    /**
+     * A static call on a facade the facade does not declare runs on the class behind it:
+     * `Cart::collectTotals()` is `Webkul\Checkout\Cart::collectTotals()`. The address stays the
+     * facade's, as written; where it lands is the declaration on that class.
+     */
+    private function throughFacade(string $ownerFqn, string $name, Confidence $confidence): ?CallTarget
+    {
+        $concrete = $this->facadeConcrete($ownerFqn);
+
+        // A method the facade or its base declares runs there: `Storage::fake()`, `Cache::spy()`.
+        if (! $concrete instanceof ResolvedType || $this->declaringBeyondTheIndex($ownerFqn, $name) !== null) {
+            return null;
+        }
+
+        $declared = $this->member((string) $concrete->fqn, $name, SymbolKind::Method);
+        $lands = $declared->owner ?? $this->declaringBeyondTheIndex((string) $concrete->fqn, $name);
+
+        return $lands === null ? null : CallTarget::at(
+            $ownerFqn.'::'.$name,
+            Confidence::weakest($confidence, $concrete->confidence),
+            sprintf('a facade for %s; %s', $concrete->fqn, $concrete->reason),
+            $lands.'::'.$name,
+        );
+    }
+
+    private function facadeReturnType(string $ownerFqn, string $method): ?ResolvedType
+    {
+        $concrete = $this->facadeConcrete($ownerFqn);
+
+        if (! $concrete instanceof ResolvedType || $this->declaringBeyondTheIndex($ownerFqn, $method) !== null) {
+            return null;
+        }
+
+        $type = $this->returnTypeOf((string) $concrete->fqn, $method);
+
+        return $type->isKnown()
+            ? ResolvedType::of((string) $type->fqn, Confidence::weakest($type->confidence, $concrete->confidence), $type->reason)
+            : null;
+    }
+
+    /**
+     * The class behind a facade, read from its accessor, or null for a class that is not one.
+     * A facade is recognised as the graph walk recognises one, from the index's edges and the
+     * framework's namespace, so a static call on anything else costs no file read.
+     */
+    private function facadeConcrete(string $ownerFqn): ?ResolvedType
+    {
+        $key = Identifier::fold($ownerFqn);
+
+        if ($this->facaded->has($key)) {
+            return $this->facaded->get($key);
+        }
+
+        $facadeLike = str_starts_with($ownerFqn, FacadeResolver::FACADE_NAMESPACE)
+            || array_any(array_keys($this->graph->ancestorsOf($ownerFqn)), static fn (string $fqn): bool => strcasecmp($fqn, LaravelProfile::FACADE) === 0);
+        $loaded = $facadeLike ? $this->source?->load($ownerFqn) : null;
+        $accessor = $loaded instanceof LoadedClass && $this->facades instanceof FacadeResolver ? $this->facades->accessor($loaded) : null;
+
+        if ($accessor === null) {
+            return $this->facaded->set($key, null);
+        }
+
+        [$concrete, $confidence, $reason] = $this->facades->concrete($accessor[0], $accessor[1]);
+
+        return $this->facaded->set($key, $concrete === null ? null : ResolvedType::of($concrete, $confidence, $reason));
     }
 
     /**

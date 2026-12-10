@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`callers-of`, `references-to`, `calls-from` and `reaches` agree about what a call site calls** (#145, #152, #135). Each had its own idea of where a call lands, and each saw edges the others missed. They now share one answer:
+  - a local scope called further along a builder chain, `Server::query()->whereProxyType()`, is a caller of `scopeWhereProxyType`, as `calls-from` already said (#145);
+  - a static call on a project facade lands on the class behind it, as `reaches` already said: `callers-of 'Webkul\Checkout\Cart::collectTotals'` in Bagisto finds 49 callers, not 10, and `Cart::setCouponCode($code)->collectTotals()` is typed through the facade rather than left unresolved. `calls-from` shows the facade call with where it lands, `Basket::recalculate  → App\Services\Basket::recalculate`, rather than as a resolved call to a method the facade does not declare (#152);
+  - a relation read as a property, `$order->customer`, is a call to `Order::customer()` in `calls-from` and `reaches`, as `callers-of` already said, so `reaches` no longer reports "no path" for it (#135).
+
 ## [0.10.3] - 2026-12-10
 
 ### Fixed

@@ -93,6 +93,8 @@ final class CallScanner extends NodeVisitorAbstract
         match (true) {
             $node instanceof Node\Expr\MethodCall,
             $node instanceof Node\Expr\NullsafeMethodCall => $this->methodCall($node),
+            $node instanceof Node\Expr\PropertyFetch,
+            $node instanceof Node\Expr\NullsafePropertyFetch => $this->propertyFetch($node),
             $node instanceof Node\Expr\StaticCall => $this->staticCall($node),
             $node instanceof Node\Expr\FuncCall => $this->functionCall($node),
             $node instanceof Node\Expr\New_ => $this->instantiation($node),
@@ -138,10 +140,28 @@ final class CallScanner extends NodeVisitorAbstract
             return;
         }
 
-        $target = $this->types->scopeTarget($receiver, $call->name->toString())
-            ?? $this->types->callTarget((string) $receiver->fqn, $call->name->toString(), $receiver->confidence, $receiver->reason);
+        $target = $this->types->targetOf($receiver, $call->name->toString());
 
         $this->record($call, 'method call', $target->fqn, $target->confidence, $target->reason, $receiver->fqn, $gate, $target->lands);
+    }
+
+    /**
+     * A property read that runs a method: a relation read as an attribute, or an accessor. A
+     * read of anything else is not a call, and one whose receiver is not known is not listed
+     * either, or every `$x->y` in a body would be an unresolved call.
+     */
+    private function propertyFetch(Node\Expr\PropertyFetch|Node\Expr\NullsafePropertyFetch $fetch): void
+    {
+        if (! $fetch->name instanceof Node\Identifier) {
+            return;
+        }
+
+        $receiver = $this->types->typeOf($fetch->var, $this->scope, $this->analysis->imports);
+        $target = $receiver->isKnown() ? $this->types->propertyTarget($receiver, $fetch->name->toString()) : null;
+
+        if ($target instanceof CallTarget) {
+            $this->record($fetch, 'property fetch', $target->fqn, $target->confidence, $target->reason, $receiver->fqn, lands: $target->lands);
+        }
     }
 
     private function staticCall(Node\Expr\StaticCall $call): void

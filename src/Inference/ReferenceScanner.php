@@ -288,10 +288,11 @@ final class ReferenceScanner extends NodeVisitorAbstract
         }
 
         // Where the call lands, when that is not on the receiver's own hierarchy: `Order::find()`
-        // runs `Builder::find`, `$invoices->save()` runs `HasOneOrMany::save`. The same answer
-        // `calls-from` gives, so the two commands agree about what a call is.
-        if ($relation === null && $written !== null && ! $spelled && ($node instanceof Node\Expr\MethodCall || $node instanceof Node\Expr\NullsafeMethodCall || $node instanceof Node\Expr\StaticCall)) {
-            $landed = $this->types->callTarget((string) $type->fqn, $written, $type->confidence, $type->reason);
+        // runs `Builder::find`, `$invoices->save()` runs `HasOneOrMany::save`, `Cart::total()`
+        // runs the class behind the facade, and `->active()` on a model's builder runs its
+        // `scopeActive`. The same answer `calls-from` gives, so the commands agree about a call.
+        if ($relation === null && $written !== null && ($node instanceof Node\Expr\MethodCall || $node instanceof Node\Expr\NullsafeMethodCall || $node instanceof Node\Expr\StaticCall)) {
+            $landed = $this->types->targetOf($type, $written);
 
             if ($landed->lands !== null && SymbolIdentifier::fold($landed->lands) === SymbolIdentifier::fold($this->target->owner.'::'.$this->target->member)) {
                 $relation = ['confidence' => $landed->confidence, 'reason' => sprintf('called as %s, which lands here: %s', $landed->fqn, $landed->reason)];
