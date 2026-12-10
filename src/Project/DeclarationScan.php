@@ -4,11 +4,8 @@ declare(strict_types=1);
 
 namespace Vusys\Exocomp\Project;
 
-use FilesystemIterator;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
-use SplFileInfo;
 use Vusys\Exocomp\Analysis\Declaration;
+use Vusys\Exocomp\Index\Indexer;
 use Vusys\Exocomp\Index\SymbolRecord;
 use Vusys\Exocomp\Source\ParseFailure;
 use Vusys\Exocomp\Symbol\SymbolKind;
@@ -54,11 +51,7 @@ final readonly class DeclarationScan
         $budget = self::FILE_BUDGET;
 
         foreach ($this->map->ownRoots() as $root) {
-            if (! is_dir($root)) {
-                continue;
-            }
-
-            foreach ($this->phpFilesIn($root) as $file) {
+            foreach (Indexer::phpFilesIn($root) as $file) {
                 if (--$budget < 0) {
                     return $found;
                 }
@@ -167,22 +160,5 @@ final readonly class DeclarationScan
     private function isIdentifier(string $name): bool
     {
         return preg_match('/^[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*$/', $name) === 1;
-    }
-
-    /**
-     * @return iterable<SplFileInfo>
-     */
-    private function phpFilesIn(string $root): iterable
-    {
-        $iterator = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
-            RecursiveIteratorIterator::LEAVES_ONLY,
-        );
-
-        foreach ($iterator as $file) {
-            if ($file instanceof SplFileInfo && $file->getExtension() === 'php') {
-                yield $file;
-            }
-        }
     }
 }

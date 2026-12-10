@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Every section of the project's own `autoload` is indexed, not PSR-4 alone** (#138, #164). Files listed under `files`, directories under `psr-0`, and files under `classmap` were never read, so `locate` said a function or class that is plainly there was "not declared", and every other command answered as if it did not exist. In Coolify that was the 559 helper functions in `bootstrap/helpers/`, through which `ApplicationDeploymentJob` is dispatched; in FreeScout, the SwiftMailer classes in `overrides/` that send every e-mail. A `files` entry is now followed into what it loads: a `require`/`include` (or `_once`) of a literal path or of `__DIR__.'/…'`, and a `foreach` over a `glob()` of one, written in the loop or assigned to its variable first. Any other include is not guessed at: `index --status` lists it under "autoloaded includes not followed", and answers that used the index say what it may load is missing. A file inside two roots is read once.
+
 ## [0.10.4] - 2026-12-10
 
 ### Fixed

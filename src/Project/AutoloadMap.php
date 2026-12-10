@@ -24,13 +24,16 @@ final class AutoloadMap
     /**
      * @param  array<string, list<string>>  $psr4  namespace prefix => absolute directories
      * @param  array<string, list<string>>  $psr0  namespace prefix => absolute directories
-     * @param  list<string>  $ownRoots  directories declared by the project itself, for fallback scanning
+     * @param  list<string>  $ownRoots  directories and files declared by the project itself
+     * @param  list<array{string, int}>  $unfollowed  includes in autoloaded files whose target
+     *                                                could not be read off the page
      */
     private function __construct(
         private readonly string $classMapPath,
         private readonly array $psr4,
         private readonly array $psr0,
         private readonly array $ownRoots,
+        private readonly array $unfollowed = [],
     ) {}
 
     public static function forProject(Project $project): self
@@ -38,7 +41,8 @@ final class AutoloadMap
         $psr4 = self::includeDirectoryMap($project->path('vendor/composer/autoload_psr4.php'));
         $psr0 = self::includeDirectoryMap($project->path('vendor/composer/autoload_namespaces.php'));
 
-        $declared = self::fromComposerJson($project);
+        $declared = self::fromComposerJson($project, 'psr-4');
+        $declaredPsr0 = self::fromComposerJson($project, 'psr-0');
 
         // The installed map wins where both exist — it reflects what `composer dump-autoload`
         // actually resolved, including package overrides — but the declared map fills in the
@@ -47,9 +51,17 @@ final class AutoloadMap
             $psr4[$prefix] = [...($psr4[$prefix] ?? []), ...$directories];
         }
 
-        $ownRoots = self::classmapRoots($project);
+        foreach ($declaredPsr0 as $prefix => $directories) {
+            $psr0[$prefix] = [...($psr0[$prefix] ?? []), ...$directories];
+        }
 
-        foreach ($declared as $directories) {
+        // Every section of the project's own `autoload` is its source, not PSR-4 alone (#164,
+        // #138): a `classmap` entry may be a directory or a file, and a `files` entry is a file
+        // whose own requires are followed.
+        [$loaded, $unfollowed] = LoadedFiles::follow(array_map($project->path(...), self::composerSection($project, 'files')));
+        $ownRoots = [...array_map($project->path(...), self::composerSection($project, 'classmap')), ...$loaded];
+
+        foreach ([...$declared, ...$declaredPsr0] as $directories) {
             foreach ($directories as $directory) {
                 $ownRoots[] = $directory;
             }
@@ -59,31 +71,45 @@ final class AutoloadMap
             $project->path('vendor/composer/autoload_classmap.php'),
             $psr4,
             $psr0,
-            array_values(array_unique($ownRoots)),
+            self::distinct($ownRoots),
+            $unfollowed,
         );
     }
 
     /**
-     * Directories listed under `autoload.classmap`, which is how a project declares source that
-     * does not follow PSR-4 — a test suite whose classes are named freely, most commonly. They
-     * are the project's own code by Composer's own reckoning, so a scan that skips them is
-     * skipping code the autoloader would load.
+     * Each root once, directories with a trailing slash, and none that lies inside another: a
+     * file both listed and under a listed directory would otherwise be read, and found, twice.
      *
+     * @param  list<string>  $roots
      * @return list<string>
      */
-    private static function classmapRoots(Project $project): array
+    private static function distinct(array $roots): array
     {
-        $roots = [];
+        $kept = [];
 
-        foreach (self::composerSection($project, 'classmap') as $entry) {
-            $path = $project->path($entry);
-
-            if (is_dir($path)) {
-                $roots[] = rtrim($path, '/').'/';
+        foreach ($roots as $root) {
+            if (is_dir($root)) {
+                $kept[rtrim($root, '/').'/'] = true;
+            } elseif (is_file($root)) {
+                $kept[$root] = true;
             }
         }
 
-        return $roots;
+        $directories = array_filter(array_keys($kept), static fn (string $root): bool => str_ends_with($root, '/'));
+
+        return array_values(array_filter(array_keys($kept), static fn (string $root): bool => array_all($directories, fn (string $directory): bool => $root === $directory || ! str_starts_with($root, $directory))));
+    }
+
+    /**
+     * Includes in the project's autoloaded files that were not followed, because their target
+     * is computed (`require base_path(...)`, a loop over anything but a `glob()`): what they
+     * load is not in the source roots, so an answer cannot claim to have seen everything.
+     *
+     * @return list<array{string, int}> absolute file and line
+     */
+    public function unfollowed(): array
+    {
+        return $this->unfollowed;
     }
 
     /**
@@ -211,17 +237,9 @@ final class AutoloadMap
      */
     public function withRoots(array $directories): self
     {
-        $roots = $this->ownRoots;
+        $directories = array_filter($directories, is_dir(...));
 
-        foreach ($directories as $directory) {
-            if (is_dir($directory)) {
-                // Trailing slash to match the shape Composer's own PSR-4 targets arrive in, so
-                // a reported root list does not advertise where each entry came from.
-                $roots[] = rtrim($directory, '/').'/';
-            }
-        }
-
-        return new self($this->classMapPath, $this->psr4, $this->psr0, array_values(array_unique($roots)));
+        return new self($this->classMapPath, $this->psr4, $this->psr0, self::distinct([...$this->ownRoots, ...$directories]), $this->unfollowed);
     }
 
     /**
@@ -244,7 +262,7 @@ final class AutoloadMap
     /**
      * @return array<string, list<string>>
      */
-    private static function fromComposerJson(Project $project): array
+    private static function fromComposerJson(Project $project, string $key): array
     {
         $contents = @file_get_contents($project->path('composer.json'));
 
@@ -267,13 +285,13 @@ final class AutoloadMap
                 continue;
             }
 
-            $psr4 = $section['psr-4'] ?? null;
+            $entries = $section[$key] ?? null;
 
-            if (! is_array($psr4)) {
+            if (! is_array($entries)) {
                 continue;
             }
 
-            foreach ($psr4 as $prefix => $target) {
+            foreach ($entries as $prefix => $target) {
                 if (! is_string($prefix)) {
                     continue;
                 }

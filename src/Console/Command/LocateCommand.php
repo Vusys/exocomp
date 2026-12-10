@@ -286,7 +286,8 @@ final class LocateCommand extends IndexedCommand
             $trustIndex
                 ? ' — the source was not read, because --no-sync was given'
                 : ' — the source roots were read as well, so this is not a stale answer'
-                    .($context->index()->store->holdsPathsUnder($context->project->root, 'vendor/') ? '' : '; dependencies were not searched (--vendor includes them)'),
+                    .($context->index()->store->holdsPathsUnder($context->project->root, 'vendor/') ? '' : '; dependencies in vendor/ were not searched (--vendor includes them)')
+                    .implode('', array_map(static fn (string $note): string => '; '.$note, $context->unfollowedNote())),
         );
     }
 
