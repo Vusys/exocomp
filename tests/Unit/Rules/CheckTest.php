@@ -151,4 +151,33 @@ final class CheckTest extends TestCase
         $this->assertSame(0, $run->exitCode, $run->errors);
         $this->assertFileExists(dirname($this->rules).'/exocomp-baseline.json');
     }
+
+    public function test_update_baseline_exits_0_and_says_what_it_could_not_decide(): void
+    {
+        // #143: an undecided match made the recording run exit 3, without the note saying why.
+        $this->project->write('src/Baseline/Server.php', "<?php\nnamespace Fixtures\\Baseline;\nclass Server\n{\n    public function save(): void {}\n}\n");
+        $this->project->write('src/Baseline/Job.php', "<?php\nnamespace Fixtures\\Baseline;\nclass Job\n{\n    public function handle(Server \$server, \$other): void\n    {\n        \$server->save();\n        \$other->save();\n    }\n}\n");
+        file_put_contents($this->rules, json_encode(['rules' => [[
+            'id' => 'no-server-save',
+            'message' => 'no save on Server',
+            'pattern' => '$X->save()',
+            'receiver-type' => ['Fixtures\Baseline\Server'],
+        ]]]));
+
+        $run = Cli::inProject($this->project, ['check', $this->rules, '--baseline', $this->baseline, '--update-baseline']);
+
+        $this->assertSame(0, $run->exitCode, $run->errors);
+        $this->assertStringContainsString('1 violation recorded in', $run->output);
+        $this->assertStringContainsString('no-server-save: 1 match was not decided', $run->output);
+
+        $json = Cli::inProject($this->project, ['check', $this->rules, '--baseline', $this->baseline, '--update-baseline', '--json']);
+        $records = array_map(static fn (string $line): mixed => json_decode($line, true), explode("\n", trim($json->output)));
+
+        $this->assertSame(0, $json->exitCode, $json->errors);
+        $this->assertSame(['recorded' => 1, 'baseline' => $this->baseline], $records[0]);
+        $this->assertContains(['note' => 'no-server-save: 1 match was not decided, because the receiver\'s type is not known (exocomp query shows them)'], $records);
+
+        // The ordinary run still reports the undecided match as incomplete.
+        $this->assertSame(3, Cli::inProject($this->project, ['check', $this->rules, '--baseline', $this->baseline])->exitCode);
+    }
 }

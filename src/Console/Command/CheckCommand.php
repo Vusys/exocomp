@@ -41,6 +41,8 @@ final class CheckCommand extends IndexedCommand
 {
     private bool $hasNewViolations = false;
 
+    private bool $updatingBaseline = false;
+
     protected function configure(): void
     {
         parent::configure();
@@ -81,7 +83,9 @@ final class CheckCommand extends IndexedCommand
         // reported as a run that found nothing.
         // No new violation, but a rule could not decide some matches for want of a type: the
         // pass is not a clean one, so it says so the way every other command does.
+        // Recording accepts the current state, undecided matches included, so it is a clean run.
         return match (true) {
+            $this->updatingBaseline => $exit,
             $exit === self::EXIT_FOUND && $this->hasNewViolations => self::EXIT_NOT_FOUND,
             $exit === self::EXIT_FOUND && array_sum($this->undecided) > 0 => self::EXIT_INCOMPLETE,
             default => $exit,
@@ -106,11 +110,13 @@ final class CheckCommand extends IndexedCommand
             $baselinePath ??= dirname($this->rulePath($input, $context)).'/exocomp-baseline.json';
 
             Baseline::write($baselinePath, $violations);
+            $this->updatingBaseline = true;
 
             return new Result(
                 header: sprintf('%s recorded in %s', Counted::of(count($violations), 'violation'), $baselinePath),
-                notes: $notes,
+                notes: [...$notes, ...$this->undecidedNotes(), ...$context->notes()],
                 found: true,
+                objects: [['recorded' => count($violations), 'baseline' => $baselinePath]],
             );
         }
 

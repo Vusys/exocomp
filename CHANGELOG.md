@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - **`model` no longer lists a method returning an Eloquent `Collection` as a custom relation** (#132). The check for a relation class's ancestry accepted any class using a trait from Eloquent's relations namespace, and `Collection` uses `InteractsWithDictionary`. Traits are now skipped, so only a class extending a relation counts.
+- **`check --update-baseline` exits 0, as its help says** (#143). A match a rule could not decide made the recording run exit 3, without the note that explains it. It now prints that note, and `--json` gives a `{"recorded":…,"baseline":…}` record where it gave nothing.
 
 ## [0.10.2] - 2026-11-27
 
