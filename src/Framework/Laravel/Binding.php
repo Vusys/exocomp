@@ -12,6 +12,9 @@ use Vusys\Exocomp\Symbol\Confidence;
  * The abstract is often an interface and often a bare string. Both matter, and they are not
  * equally knowable — `bind(Reader::class, FileReader::class)` is checkable and
  * `bind('reader', …)` is a name the engine cannot verify against anything.
+ *
+ * A conditional binding is one made inside an `if`, `switch`, `match` or ternary: it may never
+ * be made, so whatever it would replace may still be what the container gives.
  */
 final readonly class Binding
 {
@@ -25,6 +28,7 @@ final readonly class Binding
         public ?string $note = null,
         public ?string $registeredBy = null,
         public ?string $context = null,
+        public bool $conditional = false,
     ) {}
 
     public function describe(): string

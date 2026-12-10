@@ -11,6 +11,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Vusys\Exocomp\Analysis\ImportKind;
 use Vusys\Exocomp\Console\CommandContext;
 use Vusys\Exocomp\Console\IndexedFrameworkCommand;
+use Vusys\Exocomp\Framework\Laravel\Binding;
 use Vusys\Exocomp\Framework\Laravel\ClassAliases;
 use Vusys\Exocomp\Framework\Laravel\FacadeResolver;
 use Vusys\Exocomp\Index\SymbolGraph;
@@ -83,18 +84,29 @@ final class FacadeCommand extends IndexedFrameworkCommand
             $confidence = Confidence::Textual;
         }
 
-        $rows = [new Row(
+        // Several bindings of the key could win (#150): each is listed, and none is the answer.
+        $bound = $concrete === null ? $container->candidatesFor($key) : [];
+        $candidates = array_values(array_filter($bound, static fn (Binding $binding): bool => $binding->concrete !== null));
+        $targets = $candidates === []
+            ? [[$concrete, $because, $undecided ? sprintf('declared on %s, which is not what runs: what runs is whatever the container binds it to', $concrete) : null]]
+            : array_map(static fn (Binding $binding): array => [
+                $binding->concrete,
+                sprintf('bound to "%s" in %s, one of %d bindings that may be the one the container gives', $key, $binding->registeredBy ?? $binding->path, count($bound)),
+                sprintf('declared on %s, one of %d classes "%s" may be bound to', $binding->concrete, count($bound), $key),
+            ], $candidates);
+
+        $rows = array_map(static fn (array $target): Row => new Row(
             file: $facade->path,
             line: $facade->node->getStartLine(),
             column: null,
-            fqn: $concrete,
+            fqn: $target[0],
             kind: 'facade',
-            text: sprintf('%s  %s  →  %s', Address::of($facade->path, $facade->node->getStartLine()), $facade->fqn, $concrete ?? '?'),
+            text: sprintf('%s  %s  →  %s', Address::of($facade->path, $facade->node->getStartLine()), $facade->fqn, $target[0] ?? '?'),
             confidence: $confidence,
-            note: $because,
-            extra: ['facade' => $facade->fqn, 'accessor' => $key, 'concrete' => $concrete],
+            note: $target[1],
+            extra: ['facade' => $facade->fqn, 'accessor' => $key, 'concrete' => $target[0]],
             carriesAddress: true,
-        )];
+        ), $targets);
 
         $sections = [new Section('', $rows)];
         $unresolved = [];
@@ -103,10 +115,23 @@ final class FacadeCommand extends IndexedFrameworkCommand
         $answered = $concrete !== null && ! $undecided;
 
         if ($ref->hasMember()) {
-            [$found, $missing] = $this->method($source, $facade, $concrete, (string) $ref->member, $confidence, $undecided);
-            $sections[] = new Section('method', $found);
-            $unresolved = $missing;
+            $found = [];
+
+            foreach ($targets as [$class, , $undecidedBecause]) {
+                [$placed, $missing] = $this->method($source, $facade, $class, (string) $ref->member, $confidence, $undecidedBecause);
+                $found = [...$found, ...$placed];
+                $unresolved = [...$unresolved, ...$missing];
+            }
+
+            $sections[] = new Section('method', array_values(array_unique($found, SORT_REGULAR)));
             $answered = $found !== [];
+        }
+
+        // `extend()` decorates whatever the binding builds, and may return something else.
+        foreach ($container->bindings() as $binding) {
+            if ($binding->kind === 'extend' && strcasecmp($binding->abstract, $key) === 0) {
+                $notes[] = sprintf('"%s" is also decorated by extend() in %s (%s), so what runs is what that closure returns', $key, $binding->registeredBy ?? $binding->path, Address::of($binding->path, $binding->line));
+            }
         }
 
         return new Result(
@@ -174,7 +199,7 @@ final class FacadeCommand extends IndexedFrameworkCommand
      *
      * @return array{list<Row>, list<Row>}
      */
-    private function method(ClassSource $source, LoadedClass $facade, ?string $concrete, string $member, Confidence $confidence, bool $undecided): array
+    private function method(ClassSource $source, LoadedClass $facade, ?string $concrete, string $member, Confidence $confidence, ?string $undecidedBecause): array
     {
         // A facade can declare its own static methods, and the important ones do: `fake()`,
         // `spy()` and `swap()` live on the facade rather than on the class it resolves to.
@@ -201,12 +226,10 @@ final class FacadeCommand extends IndexedFrameworkCommand
 
         $found = $this->declaredMethod($source, $concrete, $member, $confidence, 0);
 
-        // Declared on an interface or abstract class that no binding read replaces: where the
-        // method is described, not what runs.
-        if ($found instanceof Row && $undecided) {
-            $note = sprintf('declared on %s, which is not what runs: what runs is whatever the container binds it to', $concrete);
-
-            return [[], [new Row($found->file, $found->line, $found->column, $found->fqn, $found->kind, $found->text, $found->confidence, $note, $found->extra, $found->carriesAddress)]];
+        // Declared on an interface no binding read replaces, or on one of several classes the
+        // key may be bound to: where the method may be, not what runs.
+        if ($found instanceof Row && $undecidedBecause !== null) {
+            return [[], [new Row($found->file, $found->line, $found->column, $found->fqn, $found->kind, $found->text, $found->confidence, $undecidedBecause, $found->extra, $found->carriesAddress)]];
         }
 
         if ($found instanceof Row) {

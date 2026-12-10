@@ -10,6 +10,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Vusys\Exocomp\Console\CommandContext;
 use Vusys\Exocomp\Console\IndexedFrameworkCommand;
 use Vusys\Exocomp\Framework\Laravel\Binding;
+use Vusys\Exocomp\Framework\Laravel\ContainerReader;
 use Vusys\Exocomp\Output\Address;
 use Vusys\Exocomp\Output\Result;
 use Vusys\Exocomp\Output\Row;
@@ -57,7 +58,7 @@ final class BindingsCommand extends IndexedFrameworkCommand
             ));
         }
 
-        [$kept, $elided] = $context->budget->apply($this->rows($bindings));
+        [$kept, $elided] = $context->budget->apply($this->rows($bindings, $reader));
 
         return new Result(
             header: sprintf(
@@ -69,7 +70,7 @@ final class BindingsCommand extends IndexedFrameworkCommand
             ),
             sections: [new Section('', $kept)],
             unresolvedTitle: 'registered, but the concrete class is not readable',
-            unresolved: $this->rows($declined, withNote: false),
+            unresolved: $this->rows($declined, $reader, withNote: false),
             elided: $elided,
             notes: [...$notes, ...$reader->notes(), ...$context->notes()],
         );
@@ -93,32 +94,49 @@ final class BindingsCommand extends IndexedFrameworkCommand
      * @param  list<Binding>  $bindings
      * @return list<Row>
      */
-    private function rows(array $bindings, bool $withNote = true): array
+    private function rows(array $bindings, ContainerReader $reader, bool $withNote = true): array
     {
+        // What `facade` and the call graph take the key to give (#150): a binding a later one
+        // replaces says which.
+        $replacedBy = static function (Binding $binding) use ($reader): ?string {
+            if ($binding->context !== null || in_array($binding->kind, ['extend', 'tag', 'morph'], true)) {
+                return null;
+            }
+
+            $candidates = $reader->candidatesFor($binding->abstract);
+
+            return $candidates === [] || in_array($binding, $candidates, true) ? null : ($candidates[0]->registeredBy ?? $candidates[0]->path);
+        };
+
         $width = Address::width(array_map(
             static fn (Binding $binding): string => Address::of($binding->path, $binding->line),
             $bindings,
         ));
 
         return array_map(
-            static fn (Binding $binding): Row => new Row(
-                file: $binding->path,
-                line: $binding->line,
-                column: null,
-                fqn: $binding->concrete,
-                kind: $binding->kind,
-                text: rtrim(sprintf(
-                    '%s  %-11s %s%s',
-                    str_pad(Address::of($binding->path, $binding->line), $width),
-                    $binding->kind,
-                    $binding->describe(),
-                    $withNote && $binding->note !== null ? '   '.$binding->note : '',
-                )),
-                confidence: $binding->confidence,
-                note: $binding->note,
-                extra: ['abstract' => $binding->abstract, 'concrete' => $binding->concrete, 'context' => $binding->context],
-                carriesAddress: true,
-            ),
+            static function (Binding $binding) use ($replacedBy, $width, $withNote): Row {
+                $replaced = $replacedBy($binding);
+                $note = $replaced === null ? $binding->note : ltrim($binding->note.'; replaced by the binding in '.$replaced, '; ');
+
+                return new Row(
+                    file: $binding->path,
+                    line: $binding->line,
+                    column: null,
+                    fqn: $binding->concrete,
+                    kind: $binding->kind,
+                    text: rtrim(sprintf(
+                        '%s  %-11s %s%s',
+                        str_pad(Address::of($binding->path, $binding->line), $width),
+                        $binding->kind,
+                        $binding->describe(),
+                        $withNote && $note !== null ? '   '.$note : '',
+                    )),
+                    confidence: $binding->confidence,
+                    note: $note,
+                    extra: ['abstract' => $binding->abstract, 'concrete' => $binding->concrete, 'context' => $binding->context, 'replaced_by' => $replaced],
+                    carriesAddress: true,
+                );
+            },
             $bindings,
         );
     }

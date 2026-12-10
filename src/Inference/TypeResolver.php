@@ -1054,13 +1054,14 @@ final readonly class TypeResolver
             $binding = $this->boundTo instanceof Closure ? ($this->boundTo)($argument->value) : null;
             $core = self::CORE_KEYS[$argument->value] ?? null;
 
-            if ((! $binding instanceof Binding || $binding->concrete === null) && $core !== null) {
+            // A key the application binds, even to something unreadable, is not the framework's.
+            if (! $binding instanceof Binding && $core !== null) {
                 return ResolvedType::inferred($core, sprintf('the framework binds "%s" to it', $argument->value));
             }
 
             return $binding instanceof Binding && $binding->concrete !== null
                 ? ResolvedType::inferred($binding->concrete, sprintf('resolved out of the container, where "%s" is bound to it', $argument->value))
-                : ResolvedType::unknown(sprintf('"%s" is a container key, and no binding of it to a class was read', $argument->value));
+                : ResolvedType::unknown(sprintf('"%s" is a container key, and %s', $argument->value, $binding->note ?? 'no binding of it to a class was read'));
         }
 
         $class = $argument instanceof Node\Expr\ClassConstFetch ? LiteralValue::className($argument, $scope->classFqn) : null;
