@@ -46,6 +46,13 @@ final class Dispatched
     public const array ARGUMENT_SENDERS = ['dispatch', 'dispatchsync', 'dispatchnow'];
 
     /**
+     * Facades whose static `dispatch(…)` sends its argument rather than the class it is called on.
+     *
+     * @var list<string>
+     */
+    private const array DISPATCHERS = ['bus', 'event'];
+
+    /**
      * @param  array<int, Node>  $statements
      * @return list<DispatchSite>
      */
@@ -138,9 +145,15 @@ final class Dispatched
             $spelling = self::shortName($class).'::'.$call->name->toString().'()';
             $method = strtolower($call->name->toString());
 
+            // `Bus::dispatch(new ProcessOrder)` and `Event::dispatch(new OrderPlaced)` send their
+            // argument. On any other class the arguments are its constructor's, and are never
+            // what is sent: reading them as sends made every `X::dispatch($model)` dispatch the
+            // model, and every `X::dispatch($id)` an undecided send of anything (#131, #139).
+            $sendsArgument = in_array(strtolower(self::shortName($class)), self::DISPATCHERS, true);
+
             // `ProcessOrder::dispatch(…)` sends the class it was called on, and so does
             // `ProcessOrder::withChain([...])->dispatch()`.
-            if (in_array($method, self::STATIC_SENDERS, true) || $method === 'withchain') {
+            if (! $sendsArgument && (in_array($method, self::STATIC_SENDERS, true) || $method === 'withchain')) {
                 $sites[] = new DispatchSite($class, $spelling, $call->getStartLine(), $call->getStartFilePos());
             }
 
@@ -165,10 +178,7 @@ final class Dispatched
                 }
             }
 
-            // `Bus::dispatch(new ProcessOrder)` and `Event::dispatch(new OrderPlaced)` send the
-            // argument instead — and the same call can be both spellings only by accident, so
-            // the argument form is checked separately rather than as an else.
-            if (! in_array($method, self::ARGUMENT_SENDERS, true)) {
+            if (! $sendsArgument || ! in_array($method, self::ARGUMENT_SENDERS, true)) {
                 continue;
             }
 

@@ -350,6 +350,81 @@ final class LaravelWiringTest extends TestCase
         $this->assertStringContainsString('scopeClosed()', $output);
     }
 
+    public function test_a_static_dispatch_sends_its_receiver_and_never_its_arguments(): void
+    {
+        // `X::dispatch($args)` sends an X; its arguments are X's constructor's (#131, #139).
+        $this->project->write('app/Jobs/CheckServer.php', "<?php\n\nnamespace App\\Jobs;\n\nuse App\\Models\\Customer;\n\nfinal class CheckServer\n{\n    public function __construct(public Customer \$customer) {}\n\n    public function handle(): void {}\n}\n");
+        $this->project->write('app/Events/ServerChecked.php', "<?php\n\nnamespace App\\Events;\n\nfinal class ServerChecked\n{\n    public function __construct(public int \$id) {}\n}\n");
+        $this->project->write('app/Events/ServerLost.php', "<?php\n\nnamespace App\\Events;\n\nfinal class ServerLost {}\n");
+        $this->project->write('app/Actions/RestartProxy.php', <<<'PHP'
+            <?php
+
+            namespace App\Actions;
+
+            use App\Events\ServerChecked;
+            use App\Jobs\CheckServer;
+            use App\Models\Customer;
+
+            final class RestartProxy
+            {
+                public function handle(Customer $customer, int $id): void
+                {
+                    CheckServer::dispatch($customer);
+                    ServerChecked::dispatch($id);
+                }
+            }
+            PHP);
+
+        $job = $this->exocomp(['dispatches', 'App\Jobs\CheckServer', '--json']);
+        $sent = array_values(array_filter($this->records($job), static fn (array $record): bool => ($record['kind'] ?? null) === 'sent'));
+
+        $this->assertSame(0, $job->exitCode);
+        $this->assertSame([['app/Actions/RestartProxy.php', 13, 'resolved']], array_map(static fn (array $record): array => [$record['file'], $record['line'], $record['confidence']], $sent));
+        $this->assertSame([], array_filter($this->records($job), static fn (array $record): bool => ($record['kind'] ?? null) === 'undecided'));
+
+        // A model passed to a job is not dispatched, and a class taking it in `handle()` outside a listener directory is no listener.
+        $this->assertSame(1, $this->exocomp(['dispatches', 'App\Models\Customer'])->exitCode);
+
+        // An event nothing sends is a plain miss: `ServerChecked::dispatch($id)` can only send a ServerChecked.
+        $this->assertSame(1, $this->exocomp(['dispatches', 'App\Events\ServerLost'])->exitCode);
+    }
+
+    public function test_a_listener_registered_by_a_quoted_class_name_is_read(): void
+    {
+        // Laravel 5's stub wrote `$listen` with quoted names; they are literals like `::class` (#166).
+        $this->project->write('app/Events/UserReplied.php', "<?php\n\nnamespace App\\Events;\n\nfinal class UserReplied {}\n");
+        $this->project->write('app/Providers/QuotedEventProvider.php', <<<'PHP'
+            <?php
+
+            namespace App\Providers;
+
+            use Illuminate\Foundation\Support\Providers\EventServiceProvider as ServiceProvider;
+
+            final class QuotedEventProvider extends ServiceProvider
+            {
+                protected $listen = [
+                    'App\Events\UserReplied' => [
+                        'App\Listeners\NotifyCustomer',
+                    ],
+                ];
+            }
+            PHP);
+
+        $run = $this->exocomp(['dispatches', 'App\Events\UserReplied', '--json']);
+        $listeners = array_values(array_filter($this->records($run), static fn (array $record): bool => ($record['kind'] ?? null) === 'listener'));
+
+        $this->assertSame(0, $run->exitCode);
+        $this->assertSame([['app/Providers/QuotedEventProvider.php', 10, 'App\Listeners\NotifyCustomer', 'resolved']], array_map(static fn (array $record): array => [$record['file'], $record['line'], $record['counterpart'], $record['confidence']], $listeners));
+    }
+
+    /**
+     * @return list<array<array-key, mixed>>
+     */
+    private function records(Run $run): array
+    {
+        return array_values(array_filter(array_map(static fn (string $line): mixed => json_decode($line, true), $run->lines()), is_array(...)));
+    }
+
     /**
      * @param  list<string>  $arguments
      */

@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`X::dispatch(…)` sends an `X` and nothing else** (#131, #139). Only `Bus::dispatch()` and `Event::dispatch()` send their argument; on any other class the arguments are the constructor's. Reading them as sends made every `SomeEvent::dispatch($id)` an undecided send listed under every job and event, turning a clean miss into exit 3, and every `SomeJob::dispatch($model)` a resolved dispatch of the model.
+- **`dispatches` infers a listener from a typed `handle()` only in a `Listeners` directory** (#139), where the framework discovers them. An action or job taking a model in `handle()` was listed as that model's listener.
+- **`dispatches` reads `$listen` entries written as quoted class names** (#166), as Laravel 5's stub wrote them. A quoted name is not a mention in the index, so the provider was never read; every event provider is now read alongside the files that name the event.
+
 ## [0.10.2] - 2026-11-27
 
 ### Fixed

@@ -621,7 +621,11 @@ final class LaravelEdges
             )];
         }
 
-        $paths = $this->store->pathsMentioning($this->project->root, [Dispatched::shortName($class)]);
+        // Every event provider too: its `$listen` may name the event as a quoted string (#166).
+        $paths = array_values(array_unique([
+            ...$this->store->pathsMentioning($this->project->root, [Dispatched::shortName($class)]),
+            ...$this->store->pathsMentioning($this->project->root, ['EventServiceProvider']),
+        ]));
 
         return $this->receivers[$key] = new DispatchReader($this->source)
             ->read($class, $paths, fn (string $path): string => $this->project->path($path))

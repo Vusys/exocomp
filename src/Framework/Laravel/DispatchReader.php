@@ -317,10 +317,19 @@ final class DispatchReader
     /**
      * A listener the framework discovers by the type of its `handle()` parameter.
      *
+     * Discovery looks only in `discoverEventsWithin()`, `app/Listeners` by default, so a class
+     * elsewhere with a typed `handle()` (an action, a job) is no listener (#139).
+     *
      * @param  array<int, Node>  $statements
      */
     private function scanForTypedHandlers(array $statements, string $subject, string $path, string $short): void
     {
+        // ponytail: any `Listeners` directory stands in for the configured discovery paths; read
+        // `discoverEventsWithin()` / `withEvents(discover:)` if a project names another.
+        if (! str_contains('/'.$path, '/Listeners/')) {
+            return;
+        }
+
         foreach (new NodeFinder()->findInstanceOf($statements, Node\Stmt\Class_::class) as $class) {
             foreach ($class->getMethods() as $method) {
                 $name = strtolower($method->name->toString());
