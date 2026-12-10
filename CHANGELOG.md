@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.4] - 2026-12-10
+
 ### Fixed
 
 - **Each call in a multi-line chain is located at its own name** (#130). A call was placed where its whole expression starts, so in `Notice::make()->title('Thanks')->send()` written over three lines every call was reported at `Notice`, and `send` was lines away from where it is written. A method call, static call, property fetch or constant fetch is now located at its member's name, in `callers-of`, `calls-from`, `references-to` (Blade views included), `query`, `check`, `dispatches` and the steps of `reaches` and `graph`. A call on one line moves too, from the start of its receiver to the name: `$this->repository->find()` is at `find`.
