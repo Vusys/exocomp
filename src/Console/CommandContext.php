@@ -41,7 +41,9 @@ final class CommandContext
     private function indexedPath(string $fqn): ?string
     {
         try {
-            return $this->index()->graph(validate: false)->classLike($fqn)?->path;
+            $graph = $this->index()->graph(validate: false);
+
+            return ($graph->classLike($fqn) ?? $graph->function($fqn))?->path;
         } catch (RuntimeException) {
             return null;
         }

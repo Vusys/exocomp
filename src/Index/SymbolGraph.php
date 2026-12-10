@@ -120,6 +120,20 @@ final class SymbolGraph
     }
 
     /**
+     * The function declared under this fully-qualified name, global or namespaced.
+     */
+    public function function(string $fqn): ?SymbolRecord
+    {
+        foreach ($this->byFqn($fqn) as $record) {
+            if ($record->kind === SymbolKind::FunctionDecl) {
+                return $record;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * @return list<SymbolRecord>
      */
     public function subclasses(string $fqn, bool $recursive): array

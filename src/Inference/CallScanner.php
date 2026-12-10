@@ -13,7 +13,6 @@ use Vusys\Exocomp\Index\SymbolGraph;
 use Vusys\Exocomp\Index\SymbolRecord;
 use Vusys\Exocomp\Symbol\Confidence;
 use Vusys\Exocomp\Symbol\Identifier;
-use Vusys\Exocomp\Symbol\SymbolKind;
 
 /**
  * The calls one declaration makes.
@@ -56,13 +55,21 @@ final class CallScanner extends NodeVisitorAbstract
         private readonly ?SymbolGraph $graph = null,
     ) {}
 
-    private function declares(string $fqn): bool
+    /**
+     * The function a call by this name runs. An unqualified call falls back to the global
+     * namespace at runtime if the namespaced one does not exist, so resolving it to the
+     * namespaced name unconditionally would report `App\str_repeat` for a call to `str_repeat`.
+     * Shared by `calls-from`, `callers-of` and `references-to`, so they agree about a call.
+     */
+    public static function functionCalled(Node\Name $name, ?SymbolGraph $graph): string
     {
-        if (! $this->graph instanceof SymbolGraph) {
-            return false;
+        $resolved = Analyser::resolvedName($name);
+
+        if ($name->isQualified() || $name->isFullyQualified() || $graph?->function($resolved) instanceof SymbolRecord) {
+            return $resolved;
         }
 
-        return array_any($this->graph->byFqn($fqn), fn (SymbolRecord $record): bool => $record->kind === SymbolKind::FunctionDecl);
+        return $name->getLast();
     }
 
     public function enterNode(Node $node): null
@@ -242,20 +249,7 @@ final class CallScanner extends NodeVisitorAbstract
             return;
         }
 
-        // An unqualified function call falls back to the global namespace at runtime if the
-        // namespaced one does not exist, so resolving it to the namespaced name unconditionally
-        // would report `App\str_repeat` for a call to `str_repeat`.
-        $resolved = Analyser::resolvedName($call->name);
-        $global = $call->name->getLast();
-        $namespaced = $call->name->isQualified() || $call->name->isFullyQualified();
-
-        $this->record(
-            $call,
-            'function call',
-            $namespaced || $this->declares($resolved) ? $resolved : $global,
-            Confidence::Resolved,
-            'function name',
-        );
+        $this->record($call, 'function call', self::functionCalled($call->name, $this->graph), Confidence::Resolved, 'function name');
     }
 
     /**

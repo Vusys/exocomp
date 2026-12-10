@@ -58,6 +58,8 @@ final class ReferenceScanner extends NodeVisitorAbstract
 
     private bool $targetKindResolved = false;
 
+    private ?bool $targetIsFunction = null;
+
     private ?Members $members = null;
 
     private int $excluded = 0;
@@ -99,6 +101,12 @@ final class ReferenceScanner extends NodeVisitorAbstract
 
         if ($this->target->hasMember()) {
             $this->memberReference($node);
+
+            return null;
+        }
+
+        if ($this->targetIsFunction()) {
+            $this->functionReference($node);
 
             return null;
         }
@@ -211,6 +219,31 @@ final class ReferenceScanner extends NodeVisitorAbstract
         }
 
         return false;
+    }
+
+    private function targetIsFunction(): bool
+    {
+        return $this->targetIsFunction ??= ! $this->graph->classLike($this->target->owner) instanceof SymbolRecord
+            && $this->graph->function($this->target->owner) instanceof SymbolRecord;
+    }
+
+    /**
+     * A reference to a function: its declaration, and every call whose name runs it, resolved
+     * as `calls-from` resolves it, so `plain_helper()` in a namespace is a call to the global
+     * function unless the namespace declares one of its own.
+     */
+    private function functionReference(Node $node): void
+    {
+        if ($node instanceof Node\Stmt\Function_ && strcasecmp($node->namespacedName?->toString() ?? $node->name->toString(), $this->target->owner) === 0) {
+            $this->record($node, 'declaration', Confidence::Resolved, 'declared here', $node->name);
+
+            return;
+        }
+
+        if ($node instanceof Node\Expr\FuncCall && $node->name instanceof Node\Name
+            && strcasecmp(CallScanner::functionCalled($node->name, $this->graph), $this->target->owner) === 0) {
+            $this->record($node, 'function call', Confidence::Resolved, 'function name');
+        }
     }
 
     private function memberReference(Node $node): void

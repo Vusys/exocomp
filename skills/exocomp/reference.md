@@ -13,7 +13,11 @@ App\Services\OrderService              a class, interface, trait or enum
 App\Services\OrderService::place       a method (case-insensitive, as PHP is)
 App\Models\Order::$table               a property, including a promoted one
 App\Models\Order::CREATED_AT           a class constant or enum case
+safe_raw_html                          a global function
+App\Models\eloquent                    a namespaced function, as `calls-from` prints it
 ```
+
+A function is addressed by the name it runs under: `callers-of` and `references-to` a global function find the unqualified calls to it from inside a namespace, unless that namespace declares a function of the same name.
 
 `locate`, `model`, `dispatches` and `facade` take a short name (`Order`) as well as a fully-qualified one.
 
