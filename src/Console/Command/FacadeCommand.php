@@ -90,11 +90,15 @@ final class FacadeCommand extends IndexedFrameworkCommand
 
         $sections = [new Section('', $rows)];
         $unresolved = [];
+        // The question is what runs: a facade with no known concrete class, or a method that
+        // could not be placed, has not answered it, and the gap is in what could be read.
+        $answered = $concrete !== null;
 
         if ($ref->hasMember()) {
             [$found, $missing] = $this->method($source, $facade, $concrete, (string) $ref->member, $confidence);
             $sections[] = new Section('method', $found);
             $unresolved = $missing;
+            $answered = $found !== [];
         }
 
         return new Result(
@@ -105,6 +109,8 @@ final class FacadeCommand extends IndexedFrameworkCommand
             unresolvedTitle: 'not resolved',
             unresolved: $unresolved,
             notes: [...$notes, $because, ...$resolver->notes(), ...$container->notes(), ...$context->notes()],
+            found: $answered,
+            complete: false,
         );
     }
 
@@ -154,10 +160,12 @@ final class FacadeCommand extends IndexedFrameworkCommand
             return [[$found], []];
         }
 
-        $readable = $source->load($concrete) instanceof LoadedClass;
+        $class = $source->load($concrete);
+        $readable = $class instanceof LoadedClass;
 
         return [[], [new Row(
-            file: $concrete,
+            // Where the forwarding happens, if the class could be read; there is no declaration.
+            file: $readable ? $class->path : '',
             line: null,
             column: null,
             fqn: $concrete,
