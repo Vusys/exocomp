@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **An authorization check reaches a policy method the policy inherits** (#151). Snipe-IT's `AssetPolicy` takes `checkout()`, `view()`, `update()` and the rest from `CheckoutablePermissionsPolicy` and `SnipePermissionsPolicy`, and `reaches` listed each of its roughly 500 `$this->authorize('checkout', $asset)` calls as "not followed … no policy method could be found". The ability is now looked up through the policy's parents and traits, as the gate calls it, so `AssetCheckoutController::store` reaches `CheckoutablePermissionsPolicy::checkout` in one `authorizes` step. `before()` is found the same way.
+- **`$this->authorize($asset)` with no ability is listed as not followed** (#151). Laravel guesses the ability from the controller method's name (`edit` is `update`); exocomp does not, and it neither followed the check nor said so, so `reaches` answered "no path … every edge it met was followed" and exited 1. The check is now listed as not followed with that reason, and a "no path" past it exits 3 with `"complete":false`. Following the guessed ability is a known limitation.
+
 ## [0.12.0] - 2026-12-10
 
 ### Fixed
