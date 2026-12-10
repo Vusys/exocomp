@@ -9,6 +9,7 @@ use PhpParser\Node;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use Vusys\Exocomp\Analysis\Analyser;
+use Vusys\Exocomp\Index\MemberOrigin;
 use Vusys\Exocomp\Index\SymbolGraph;
 use Vusys\Exocomp\Inference\ResolvedType;
 use Vusys\Exocomp\Render\TypeRenderer;
@@ -356,6 +357,30 @@ final readonly class Predicates
 
             foreach ($class->implements as $interface) {
                 $implements[] = Analyser::resolvedName($interface);
+            }
+        }
+
+        // What the class declares, and what that brings with it: a parent's own parents,
+        // interfaces and traits, an interface's parents, a trait's traits — what `instanceof`
+        // and `class_uses()` through the parents would see. Walked from the declared names
+        // rather than from the class, so an anonymous or unindexed class is judged as well.
+        if ($match->graph instanceof SymbolGraph) {
+            foreach ($extends as $parent) {
+                foreach ($match->graph->ancestorsOf($parent) as $ancestor => $origin) {
+                    match ($origin) {
+                        MemberOrigin::Trait_ => $traits[] = $ancestor,
+                        MemberOrigin::Interface_ => $implements[] = $ancestor,
+                        default => $extends[] = $ancestor,
+                    };
+                }
+            }
+
+            foreach ($implements as $interface) {
+                array_push($implements, ...array_keys($match->graph->ancestorsOf($interface)));
+            }
+
+            foreach ($traits as $trait) {
+                array_push($traits, ...array_keys($match->graph->ancestorsOf($trait)));
             }
         }
 

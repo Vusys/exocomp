@@ -428,7 +428,8 @@ Predicates: `--in` / `--not-in`, `--annotated`, `--has-attribute`, `--arg-is-lit
 case's `->value`, PHP's own constants, and `.`, arithmetic and arrays of those, but not an interpolated string
 or an application's `define()`), `--param-count`, `--visibility`, `--returns`, `--uses-trait`, `--extends`,
 `--implements`, `--receiver-type` / `--receiver-implements` / `--receiver-extends`. `--capture NAME` prints
-one binding only. All are syntactic except the three receiver predicates, which need inference. A receiver
+one binding only. `--uses-trait`, `--extends` and `--implements` hold through inheritance, as `instanceof` and `class_uses()` would: a grandchild of the class, a class whose parent implements the interface or an interface extending it, and a class whose parent or trait uses the trait all match. Ancestors are read from the index.
+All are syntactic except the three receiver predicates, which need inference. A receiver
 whose type cannot be established does not match, so a scoped audit stays scoped.
 
 `check` turns a sweep into a guard: rules as JSON (every `query` predicate is a key), a baseline of what

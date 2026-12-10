@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`query` and `check` class predicates hold through inheritance** (#169). `--extends`, `--implements` and `--uses-trait` (and the `extends`, `implements` and `uses-trait` keys of a rule) matched only a class that declared the parent, interface or trait itself, so a grandchild of the class, a class whose parent implements the interface and a class whose parent uses the trait were skipped, and a `check` run passed while they broke the rule. They now hold as `instanceof` and `class_uses()` through the parents would: through a parent's own parents, interfaces and traits, an interface's parents and a trait's traits, read from the index. In Invoice Ninja, `query 'config($K)' --extends 'App\PaymentDrivers\BaseDriver'` finds the call in `PayPalPPCPPaymentDriver`, a grandchild (8 matches, was 7), and `query '$X->_M(...)' --extends 'Illuminate\Database\Eloquent\Model'` finds 1,699 calls in models, where it found the 92 in the classes extending `Model` directly; both take as long as before.
+
 ## [0.12.0] - 2026-12-10
 
 ### Fixed
