@@ -51,27 +51,40 @@ final class FacadeResolver
 
     /**
      * The facade class a name refers to: a fully-qualified one as written, a short one tried
-     * against the framework's facade namespace first and then against whatever the corpus has.
+     * against the framework's facade namespace first and then against every class of that name
+     * the caller offers. A facade and the class behind it often share a short name, so the first
+     * of those is not enough. They are read lazily, and only until one is a facade.
+     *
+     * @param  iterable<string>  $others
      */
-    public function facadeClass(string $name, ?string $indexed): ?LoadedClass
+    public function facadeClass(string $name, iterable $others): ?LoadedClass
     {
-        $candidates = str_contains($name, '\\')
-            ? [$name]
-            : [self::FACADE_NAMESPACE.$name, $indexed];
+        if (str_contains($name, '\\')) {
+            return $this->asFacade($name);
+        }
 
-        foreach ($candidates as $candidate) {
-            if ($candidate === null) {
-                continue;
-            }
+        $facade = $this->asFacade(self::FACADE_NAMESPACE.$name);
 
-            $class = $this->source->load($candidate);
+        if ($facade instanceof LoadedClass) {
+            return $facade;
+        }
 
-            if ($class instanceof LoadedClass && $this->isFacade($class)) {
-                return $class;
+        foreach ($others as $candidate) {
+            $facade = $this->asFacade($candidate);
+
+            if ($facade instanceof LoadedClass) {
+                return $facade;
             }
         }
 
         return null;
+    }
+
+    private function asFacade(string $fqn): ?LoadedClass
+    {
+        $class = $this->source->load($fqn);
+
+        return $class instanceof LoadedClass && $this->isFacade($class) ? $class : null;
     }
 
     /**

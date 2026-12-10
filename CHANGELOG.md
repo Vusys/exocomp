@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`facade` finds a facade by its short name wherever it is** (#157, #136). Only the first indexed class of that name was tried, so a facade named after the class behind it, as Bagisto's `Core`, `Cart` and `Payment` are, was "not a facade" whenever that class's path sorted first. Every indexed class of the name is now tried, and then every class the project imports under it, which finds a package facade in `vendor/` such as Filament's `Filament`.
+
 ## [0.10.2] - 2026-11-27
 
 ### Fixed
