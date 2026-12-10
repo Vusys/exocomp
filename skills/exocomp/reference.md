@@ -252,7 +252,10 @@ app/Models/Ledger.php:25  entries                hasMany   a custom relation (Hi
 ```
 
 A default that is not a literal is declined as computed. A literal `null` is a value. A relation of a custom
-class is declined with the core relation it extends, rather than left out.
+class is declined with the core relation it extends, rather than left out. A relation built on another,
+`return $this->logs()->where(…)`, is that relation, `inferred` and noted `built on logs()`, with or without a
+return type. Where the base cannot be read, a method that declares a relation return type is listed as not
+read from the source; one that declares none is not listed.
 
 **When the annotations and the schema disagree**, `model` says so. It holds four accounts of a model's
 attributes (migrations, `$casts`, accessors, `@property`) and names the claims nothing else backs. A
@@ -508,6 +511,8 @@ a grep and present the result as complete.
   `new X` is that X). Anything more involved is declined.
 - **A relation built by a custom factory** (`$this->historyMany(Order::class)`) is reported with the core
   relation it extends, but its related class is not read.
+- **A relation built on a method that cannot be read** (declared in a dependency, or not a relation this reader
+  recognises) is only reported when the method declares a relation return type; an untyped one is left out.
 - **Schema** is the *source's* account, never the database's. Every row is `inferred`, and a table whose
   history includes raw SQL is reported as incomplete rather than quietly short a column.
 - It is **not an LSP** (no completion, no hover; `show --at file:line` resolves a position, but nothing takes

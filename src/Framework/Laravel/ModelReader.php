@@ -381,7 +381,16 @@ final class ModelReader
             $call = $this->returnedRelation($method) ?? $this->declaredRelation($method);
 
             if (! $call instanceof MethodCall) {
-                $this->recordDerivedRelation($class, $method, $name);
+                $built = $this->builtOn($method);
+
+                if ($built === null) {
+                    $this->recordDerivedRelation($class, $method, $name);
+
+                    continue;
+                }
+
+                $this->claimed['relation:'.strtolower($name)] = true;
+                $this->recordRelation($class, $name, $built[0], $method->getStartLine(), 'built on '.$built[1].'()');
 
                 continue;
             }
@@ -389,6 +398,43 @@ final class ModelReader
             $this->claimed['relation:'.strtolower($name)] = true;
             $this->recordRelation($class, $name, $call, $method->getStartLine());
         }
+    }
+
+    /**
+     * A relation built on another: `return $this->logs()->where(…)`, where `logs()` is a
+     * relation of the model. Narrowing a relation keeps its kind and its related class, so the
+     * method is that relation, return type or not. A base that is not a relation, or that this
+     * reader cannot see, makes nothing of the method.
+     *
+     * @return ?array{MethodCall, string} the factory call the base relation makes, and the base's name
+     */
+    private function builtOn(Node\Stmt\ClassMethod $method, int $depth = 0): ?array
+    {
+        $base = $this->returnedThisCall($method);
+
+        if (! $base instanceof MethodCall || ! $base->name instanceof Node\Identifier || $base->args !== [] || $depth > 4) {
+            return null;
+        }
+
+        $name = $base->name->toString();
+
+        if (strcasecmp($name, $method->name->toString()) === 0) {
+            return null;
+        }
+
+        foreach ($this->source->withAncestors($this->modelFqn) as $ancestor) {
+            $declared = $ancestor->node->getMethod($name);
+
+            if (! $declared instanceof Node\Stmt\ClassMethod) {
+                continue;
+            }
+
+            $call = $this->returnedRelation($declared) ?? $this->declaredRelation($declared) ?? $this->builtOn($declared, $depth + 1)[0] ?? null;
+
+            return $call instanceof MethodCall ? [$call, $name] : null;
+        }
+
+        return null;
     }
 
     /**
@@ -569,7 +615,7 @@ final class ModelReader
         return array_any($method->params, fn (Param $param): bool => ! $param->default instanceof Expr && ! $param->variadic);
     }
 
-    private function recordRelation(LoadedClass $class, string $name, MethodCall $call, int $line): void
+    private function recordRelation(LoadedClass $class, string $name, MethodCall $call, int $line, ?string $builtOn = null): void
     {
         $kind = $call->name instanceof Node\Identifier ? $call->name->toString() : 'relation';
         $arguments = Analyser::arguments($call);
@@ -610,10 +656,10 @@ final class ModelReader
             'relation',
             $name,
             $kind.'  '.$target,
-            $literal ? Confidence::Resolved : Confidence::Inferred,
+            $literal && $builtOn === null ? Confidence::Resolved : Confidence::Inferred,
             $class->path,
             $line,
-            $literal ? null : 'named by a string rather than ::class',
+            $builtOn ?? ($literal ? null : 'named by a string rather than ::class'),
             $class->fqn,
         );
     }

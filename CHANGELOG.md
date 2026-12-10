@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`model` lists a relation built on another relation** (#146). `return $this->assetlog()->where('action_type', 'checkout')` with no return type was left out of the answer altogether, so Snipe-IT's `Asset` showed no `checkouts`, `audits`, `checkins`, `userRequests` or `journal`, and nothing said a method was skipped; with a return type it was listed as not read. A relation whose returned chain starts at another relation method of the model, in the class, a trait or a parent, and through further such methods, is now that relation: `checkouts  hasMany  App\Models\Actionlog`, `inferred`, noted `built on assetlog()`. Snipe-IT's `Asset` lists 36 relations, where it listed 29 and one not read. A typed method whose base cannot be read is still listed as not read; an untyped one whose base cannot be read is not listed, a known limitation.
+
 ## [0.12.0] - 2026-12-10
 
 ### Fixed
