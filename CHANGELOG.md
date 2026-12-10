@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **One huge file no longer kills `index --vendor`, and a run that dies keeps its work** (#171). Invoice Ninja's 12.8 MB `vendor/composer/autoload_static.php` exhausted PHP's 512 MB memory limit after five minutes of indexing; nothing was kept, and every later `--vendor` command died at the same file. A file over 3 MB is now not parsed, and `outline` of one is an error naming it rather than a crash. Indexing commits as it goes, and a file over 1 MB is recorded as failed before it is parsed, so a run that is killed by one keeps what it did and the next run skips that file. `index --status` lists each file that will not parse and why, where it gave only a count.
+
 ## [0.10.4] - 2026-12-10
 
 ### Fixed

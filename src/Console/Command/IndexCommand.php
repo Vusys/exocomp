@@ -68,9 +68,27 @@ final class IndexCommand extends IndexedCommand
             $this->line('shared with other checkouts', sprintf('%d files', $statistics['shared'])),
         ];
 
+        // Named, not only counted: "will not parse" covers a half-edited file and a generated
+        // map too big to read alike, and which it is decides whether anything is missing (#171).
+        $failures = [];
+
+        foreach ($index->store->failuresIn($context->project->root) as $path => $failure) {
+            $failures[] = new Row(
+                file: $path,
+                line: $failure['line'],
+                column: null,
+                fqn: null,
+                kind: 'unparsed',
+                text: sprintf('%s:%d  %s', $path, $failure['line'], $failure['message']),
+                carriesAddress: true,
+            );
+        }
+
+        usort($failures, static fn (Row $a, Row $b): int => strcmp($a->file, $b->file));
+
         return new Result(
             header: 'exocomp index',
-            sections: [new Section('', $rows)],
+            sections: [new Section('', $rows), ...($failures === [] ? [] : [new Section('files that will not parse', $failures)])],
             notes: $notes,
             found: true,
         );
