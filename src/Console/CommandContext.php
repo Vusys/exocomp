@@ -6,6 +6,7 @@ namespace Vusys\Exocomp\Console;
 
 use RuntimeException;
 use Vusys\Exocomp\Index\Index;
+use Vusys\Exocomp\Output\Counted;
 use Vusys\Exocomp\Output\OutputBudget;
 use Vusys\Exocomp\Output\OutputFormat;
 use Vusys\Exocomp\Project\AutoloadMap;
@@ -91,6 +92,25 @@ final class CommandContext
         return array_keys($names);
     }
 
+    /**
+     * @return list<string>
+     */
+    public function unfollowedNote(): array
+    {
+        $sites = $this->map->unfollowed();
+
+        if ($sites === []) {
+            return [];
+        }
+
+        return [sprintf(
+            '%s in autoloaded files could not be followed, so what %s is not indexed: %s (see: exocomp index --status)',
+            Counted::of(count($sites), 'include'),
+            count($sites) === 1 ? 'it loads' : 'they load',
+            implode(', ', array_map(fn (array $site): string => $this->project->displayPath($site[0]).':'.$site[1], array_slice($sites, 0, 3))).(count($sites) > 3 ? ', …' : ''),
+        )];
+    }
+
     public function index(): Index
     {
         return $this->index ??= Index::open($this->project, $this->map);
@@ -111,7 +131,7 @@ final class CommandContext
         $notes = $this->locator->notes();
 
         if ($this->index instanceof Index) {
-            return [...$notes, ...$this->index->freshness()->notes()];
+            return [...$notes, ...$this->index->freshness()->notes(), ...$this->unfollowedNote()];
         }
 
         return $notes;

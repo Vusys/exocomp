@@ -61,8 +61,13 @@ final readonly class Indexer
         $this->store->beginBatch();
 
         foreach ($roots as $root) {
-            foreach ($this->phpFilesIn($root) as $file) {
+            foreach (self::phpFilesIn($root) as $file) {
                 $path = $project->displayPath($file->getPathname());
+
+                if (isset($present[$path])) {
+                    continue;
+                }
+
                 $present[$path] = true;
                 $seen++;
 
@@ -154,10 +159,19 @@ final readonly class Indexer
     }
 
     /**
+     * The PHP files under a source root, or the root itself when it is a file (one listed in
+     * `autoload.files` or `autoload.classmap`).
+     *
      * @return iterable<SplFileInfo>
      */
-    private function phpFilesIn(string $root): iterable
+    public static function phpFilesIn(string $root): iterable
     {
+        if (is_file($root)) {
+            yield new SplFileInfo($root);
+
+            return;
+        }
+
         if (! is_dir($root)) {
             return;
         }

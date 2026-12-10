@@ -86,9 +86,28 @@ final class IndexCommand extends IndexedCommand
 
         usort($failures, static fn (Row $a, Row $b): int => strcmp($a->file, $b->file));
 
+        // An include whose target is computed loads files the roots do not name; listed, so an
+        // empty answer is not mistaken for a complete one (#138).
+        $unfollowed = array_map(
+            static fn (array $site): Row => new Row(
+                file: $context->project->displayPath($site[0]),
+                line: $site[1],
+                column: null,
+                fqn: null,
+                kind: 'unfollowed',
+                text: sprintf('%s:%d', $context->project->displayPath($site[0]), $site[1]),
+                carriesAddress: true,
+            ),
+            $context->map->unfollowed(),
+        );
+
         return new Result(
             header: 'exocomp index',
-            sections: [new Section('', $rows), ...($failures === [] ? [] : [new Section('files that will not parse', $failures)])],
+            sections: [
+                new Section('', $rows),
+                ...($failures === [] ? [] : [new Section('files that will not parse', $failures)]),
+                ...($unfollowed === [] ? [] : [new Section('autoloaded includes not followed', $unfollowed)]),
+            ],
             notes: $notes,
             found: true,
         );

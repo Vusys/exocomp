@@ -183,7 +183,7 @@ differently-named sibling.
 declared" means the files were read and X was not there. The message gives the size of the index behind it.
 `--no-sync` skips that read: faster, but it can miss a name added since the last full pass.
 
-**The source roots are what Composer declares, plus what the framework loads by scanning.** On a Laravel
+**The source roots are what Composer declares, plus what the framework loads by scanning.** Every section of the project's own `autoload` and `autoload-dev` counts: `psr-4`, `psr-0`, `classmap` (directories and files) and `files`. A file listed under `files` is followed into what it loads: a `require` or `include` (`_once` too) of a literal path or `__DIR__.'/…'`, and a `foreach` over `glob(__DIR__.'/helpers/*.php')` that requires each file. Any other include is not guessed at; `exocomp index --status` lists it under "autoloaded includes not followed", and answers carry a note saying what it may load is not indexed. On a Laravel
 project, `database/migrations/` and `routes/` are indexed alongside `app/`. So a migration's methods, and the
 anonymous class that holds them, are reachable by every command that takes a file. Dependencies are not
 indexed by default. When a block says a parent is `not in the index`, run `exocomp index --warm --vendor`.

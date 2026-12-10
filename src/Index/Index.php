@@ -147,7 +147,7 @@ final class Index
     }
 
     /**
-     * The directories a sync reads. Dependencies are among them when asked for, and also once
+     * The directories and files a sync reads. Dependencies are among them when asked for, and also once
      * they are indexed: a sync that left them out would delete them as stale, so the next query
      * without `--vendor` undid the `index --warm --vendor` every hint recommends. Only
      * `$dropVendor` (`index --no-vendor`) takes them out again.
@@ -162,7 +162,7 @@ final class Index
             $roots[] = $this->project->path('vendor');
         }
 
-        return array_values(array_filter($roots, is_dir(...)));
+        return array_values(array_filter($roots, file_exists(...)));
     }
 
     /**

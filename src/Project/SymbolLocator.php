@@ -4,14 +4,12 @@ declare(strict_types=1);
 
 namespace Vusys\Exocomp\Project;
 
-use FilesystemIterator;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
 use RuntimeException;
 use SplFileInfo;
 use Vusys\Exocomp\Analysis\Analyser;
 use Vusys\Exocomp\Analysis\Declaration;
 use Vusys\Exocomp\Analysis\FileAnalysis;
+use Vusys\Exocomp\Index\Indexer;
 use Vusys\Exocomp\Source\ParseFailure;
 use Vusys\Exocomp\Source\Revision;
 use Vusys\Exocomp\Source\SourceFile;
@@ -374,11 +372,7 @@ final class SymbolLocator
         $budget = self::SCAN_BUDGET;
 
         foreach ($this->map->ownRoots() as $root) {
-            if (! is_dir($root)) {
-                continue;
-            }
-
-            foreach ($this->phpFilesIn($root) as $file) {
+            foreach (Indexer::phpFilesIn($root) as $file) {
                 if (--$budget < 0) {
                     $this->notes[] = sprintf('scan stopped after %d files (use --project to narrow)', self::SCAN_BUDGET);
 
@@ -414,23 +408,6 @@ final class SymbolLocator
         }
 
         return preg_match('/\b(?:class|interface|trait|enum|function)\s+&?\s*'.preg_quote($shortName, '/').'\b/i', $contents) === 1;
-    }
-
-    /**
-     * @return iterable<SplFileInfo>
-     */
-    private function phpFilesIn(string $root): iterable
-    {
-        $iterator = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
-            RecursiveIteratorIterator::LEAVES_ONLY,
-        );
-
-        foreach ($iterator as $file) {
-            if ($file instanceof SplFileInfo && $file->getExtension() === 'php') {
-                yield $file;
-            }
-        }
     }
 
     private function describeRoots(): string
