@@ -47,6 +47,22 @@ final class TableName
     }
 
     /**
+     * A pivot model's table: `AsPivot::getTable()` snake-cases the *singular* short name, so
+     * `CompanyUser` uses `company_user`, where an ordinary model would use `company_users`.
+     */
+    public static function forPivot(string $fqn): string
+    {
+        $position = strrpos($fqn, '\\');
+        $short = $position === false ? $fqn : substr($fqn, $position + 1);
+
+        if (in_array(strtolower($short), self::UNCOUNTABLE, true)) {
+            return self::snake($short);
+        }
+
+        return self::snake(self::matchCase(self::inflector()->singularize($short), $short));
+    }
+
+    /**
      * The framework pluralises only the *last* word of a StudlyCase name, so `OrderItem`
      * becomes `OrderItems` and not `OrdersItems`.
      */

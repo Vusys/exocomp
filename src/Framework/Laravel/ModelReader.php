@@ -1195,7 +1195,9 @@ final class ModelReader
             }
         }
 
-        $derived = TableName::forClass($own->fqn);
+        $pivot = $this->isPivot($own->fqn);
+        $derived = $pivot ? TableName::forPivot($own->fqn) : TableName::forClass($own->fqn);
+        $from = $pivot ? 'derived from the class name (a pivot, so singular)' : 'derived from the class name';
         $tables = $schema === null ? [] : $schema();
         $known = isset($tables[$derived]);
 
@@ -1210,11 +1212,18 @@ final class ModelReader
             $own->path,
             $own->node->getStartLine(),
             $tables === []
-                ? 'derived from the class name; no migration history was read to check it against'
+                ? $from.'; no migration history was read to check it against'
                 : ($known
-                    ? 'derived from the class name, and the migrations do create this table'
-                    : 'derived from the class name, but no migration creates a table of this name'),
+                    ? $from.', and the migrations do create this table'
+                    : $from.', but no migration creates a table of this name'),
             $own->fqn,
         );
+    }
+
+    /** A custom pivot model: it extends `Pivot` (or `MorphPivot`), or uses `AsPivot` itself. */
+    private function isPivot(string $fqn): bool
+    {
+        return $this->source->descendsFrom($fqn, self::RELATION_NAMESPACE.'Pivot')
+            || array_key_exists(Identifier::fold(self::RELATION_NAMESPACE.'Concerns\\AsPivot'), $this->loaded);
     }
 }

@@ -24,6 +24,13 @@ final class TableNameTest extends TestCase
         $this->assertSame($expected, TableName::forClass($fqn));
     }
 
+    public function test_a_pivot_table_is_the_singular_snake_name(): void
+    {
+        $this->assertSame('company_user', TableName::forPivot('App\Models\CompanyUser'));
+        $this->assertSame('team_member', TableName::forPivot('App\Models\TeamMembers'));
+        $this->assertSame('person_role', TableName::forPivot('PersonRole'));
+    }
+
     /**
      * @return iterable<string, array{string, string}>
      */

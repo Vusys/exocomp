@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows
 - **`model` lists the `datetime` cast that `SoftDeletes` adds** (#133). The trait casts the deleted-at column when the model does not, so `deleted_at` (or the column `DELETED_AT` names) is now listed under casts, noted as added by the trait. A cast the model declares for that column still wins.
 - **`facade` exits 3 when it could not say what runs** (#137). A method it could not place, because the concrete class is unknown or does not declare it (a manager that forwards through `__call`), printed "method (0)" and exited 0, as did a facade whose concrete class is unknown. The text is unchanged; `--json` now leads with `"found":false,"complete":false`.
 - `facade 'X::method' --json` gives the concrete class's file in the `file` field of a method it could not place, rather than the class name (#144).
+- **`model` derives a custom pivot model's table the way `Pivot` does** (#173). A model extending `Pivot` (or using `AsPivot`) with no `$table` uses the singular snake-case class name, so `CompanyUser` is `company_user`, not `company_users`. The table is then checked against the migrations under that name, and the note says it was derived as a pivot.
 
 ## [0.10.2] - 2026-11-27
 
