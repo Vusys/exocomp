@@ -193,7 +193,8 @@ final class ContainerTest extends TestCase
 
             $run = Cli::inProject($project, ['facade', 'Panel']);
 
-            $this->assertSame(0, $run->exitCode);
+            // Found, but the key "panel" is bound by nothing exocomp reads, so what runs is not known (#137).
+            $this->assertSame(3, $run->exitCode);
             $this->assertSame('Acme\Panel\Facades\Panel resolves through the container key "panel"', $run->lines()[0]);
         } finally {
             $project->destroy();
