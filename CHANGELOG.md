@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`reaches` from the destination itself exits 0** (#158). Asked whether a method reaches itself, or whether a route answered by the destination reaches it, `reaches` said "is itself …; no walk was needed" but exited 1, and `--json` said `"found":false,"complete":true`, while a `route:*` sweep counted the same route as reached. It is now found, and `--json` gives the sweep's record for it: `"kind":"reached","steps":0`.
+
 ## [0.10.2] - 2026-11-27
 
 ### Fixed

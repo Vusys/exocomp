@@ -141,10 +141,15 @@ final class ReachesCommand extends GraphCommand
         $width = $this->stepWidth($reach->path);
 
         if ($reach->found) {
+            $verdict = $this->verdict($start, $reach, 0, 0)->toArray();
+
             return new Result(
                 header: $this->arrival($start, $target, $reach),
                 sections: [new Section('', array_map(fn (Edge $edge): Row => $this->step($edge, $width), $reach->path))],
                 notes: [...$notes, ...$this->coverage($reach), ...$this->walkNotes($walk), ...$context->notes()],
+                found: true,
+                // A path of no steps has no step records, so `--json` gets the sweep's verdict.
+                objects: $reach->path === [] ? [array_replace($verdict, ['text' => ltrim((string) $verdict['text'])])] : [],
             );
         }
 
