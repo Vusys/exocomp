@@ -255,16 +255,19 @@ final class Walk
                 continue;
             }
 
-            $edges[] = $this->edgeFor($node, $call);
             $indirections = $this->framework instanceof LaravelEdges ? $this->framework->indirections($node, $call) : [];
 
             if ($indirections !== []) {
                 $this->rerouted[Identifier::fold($call->target)] = true;
             }
 
+            // Ahead of the call as written: a facade call already lands on the class behind it,
+            // and the edge that says why (`facade`) is the one a path should show.
             foreach ($indirections as $edge) {
                 $edges[] = $edge;
             }
+
+            $edges[] = $this->edgeFor($node, $call);
 
             foreach ($this->framework instanceof LaravelEdges ? $this->framework->observed($node, $call) : [] as $edge) {
                 $edges[] = $edge;

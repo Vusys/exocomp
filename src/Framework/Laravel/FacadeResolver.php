@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Vusys\Exocomp\Framework\Laravel;
 
+use Closure;
 use PhpParser\Node;
 use PhpParser\NodeFinder;
 use Vusys\Exocomp\Analysis\LiteralValue;
@@ -44,9 +45,13 @@ final class FacadeResolver
     /** @var list<string> */
     private array $notes = [];
 
+    /**
+     * @param  Closure(string): ?Binding  $bindings  what the application's providers bind a key
+     *                                               to ({@see ContainerReader::concreteFor()})
+     */
     public function __construct(
         private readonly ClassSource $source,
-        private readonly ContainerReader $container,
+        private readonly Closure $bindings,
     ) {}
 
     /**
@@ -132,7 +137,7 @@ final class FacadeResolver
             return [$accessor, Confidence::Resolved, 'the facade names its class directly'];
         }
 
-        $binding = $this->container->concreteFor($accessor);
+        $binding = ($this->bindings)($accessor);
 
         if ($binding instanceof Binding && $binding->concrete !== null) {
             return [$binding->concrete, Confidence::Inferred, sprintf('bound to "%s" in %s', $accessor, $binding->registeredBy ?? 'a service provider')];

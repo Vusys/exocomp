@@ -502,7 +502,7 @@ final class LaravelEdges
         $container = $this->containerReader();
 
         return $container instanceof ContainerReader
-            ? $this->facades = new FacadeResolver($this->source, $container)
+            ? $this->facades = new FacadeResolver($this->source, $container->concreteFor(...))
             : null;
     }
 

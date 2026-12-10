@@ -42,6 +42,23 @@ final readonly class TemporaryProject
         return new self($root);
     }
 
+    /**
+     * A project written from scratch, file by file: an issue's minimal reproduction, which
+     * carries its own framework stubs and must not pick up anything else.
+     *
+     * @param  array<string, string>  $files  contents by path relative to the root
+     */
+    public static function withFiles(array $files): self
+    {
+        $project = new self(sys_get_temp_dir().'/exocomp-scratch-'.bin2hex(random_bytes(6)));
+
+        foreach ($files as $path => $contents) {
+            $project->write($path, $contents);
+        }
+
+        return $project;
+    }
+
     public function path(string $relative): string
     {
         return $this->root.'/'.ltrim($relative, '/');

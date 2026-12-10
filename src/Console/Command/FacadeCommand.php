@@ -51,7 +51,7 @@ final class FacadeCommand extends IndexedFrameworkCommand
 
         $ref = SymbolRef::parse($this->stringArgument($input, 'facade') ?? '');
         $source = new ClassSource($context->project, $graph, $context->locator);
-        $resolver = new FacadeResolver($source, $container);
+        $resolver = new FacadeResolver($source, $container->concreteFor(...));
 
         $facade = $resolver->facadeClass($ref->owner, $this->classesNamed($ref->owner, $graph, $context));
 
