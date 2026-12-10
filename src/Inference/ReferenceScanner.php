@@ -9,6 +9,7 @@ use PhpParser\Node\Identifier;
 use PhpParser\NodeVisitor;
 use PhpParser\NodeVisitorAbstract;
 use Vusys\Exocomp\Analysis\Analyser;
+use Vusys\Exocomp\Analysis\AnonymousClass;
 use Vusys\Exocomp\Analysis\FileAnalysis;
 use Vusys\Exocomp\Index\MemberOrigin;
 use Vusys\Exocomp\Index\ResolvedMember;
@@ -152,7 +153,7 @@ final class ReferenceScanner extends NodeVisitorAbstract
         }
 
         if ($node instanceof Node\Stmt\ClassLike) {
-            $this->classes[] = $node->namespacedName?->toString() ?? $node->name?->toString() ?? '(anonymous)';
+            $this->classes[] = $node->namespacedName?->toString() ?? $node->name?->toString() ?? AnonymousClass::nameAt($this->analysis->file->displayPath, $node->getStartLine());
         }
 
         if ($node instanceof Node\FunctionLike) {

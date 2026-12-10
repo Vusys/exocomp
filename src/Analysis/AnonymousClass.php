@@ -32,4 +32,15 @@ final readonly class AnonymousClass
         public ?string $extends,
         public ?Declaration $declaration = null,
     ) {}
+
+    /**
+     * An anonymous class's name: its file and line, `class@anonymous:database/migrations/x.php:6`.
+     * The same idea as a closure's `{closure:…}`, and close to the `class@anonymous` PHP itself
+     * reports. A bare `class@anonymous` made every migration's `up()` one caller, so all but one
+     * vanished from `callers-of`.
+     */
+    public static function nameAt(string $path, int $line): string
+    {
+        return sprintf('class@anonymous:%s:%d', $path, $line);
+    }
 }

@@ -63,6 +63,13 @@ final readonly class FileAddress implements Stringable
 
         $written = trim($parts[0]);
 
+        // An anonymous class's name, `class@anonymous:database/migrations/x.php:6`, is its file.
+        // ponytail: the line is dropped, so two anonymous classes in one file declaring the same
+        // member are refused as ambiguous rather than picked between by it.
+        if (preg_match('/^class@anonymous:(.+):\d+$/', $written, $anonymous) === 1) {
+            $written = $anonymous[1];
+        }
+
         if ($written === '') {
             return null;
         }

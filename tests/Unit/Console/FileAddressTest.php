@@ -33,11 +33,11 @@ final class FileAddressTest extends TestCase
 
     public function test_a_migrations_method_is_reachable_only_this_way(): void
     {
-        // The class is anonymous, so there is no name to pass to any other command.
+        // The class is anonymous, so it is named by its file and line.
         $run = Cli::inLaravel(['show', Cli::laravelRoot().'/database/migrations/2024_02_01_000000_add_total_to_shop_orders.php::up']);
 
         $this->assertSame(0, $run->exitCode);
-        $this->assertStringContainsString('class@anonymous::up', $run->output);
+        $this->assertStringContainsString('class@anonymous:database/migrations/2024_02_01_000000_add_total_to_shop_orders.php:7::up', $run->output);
         $this->assertStringContainsString('Schema::table(self::TABLE', $run->output);
     }
 
