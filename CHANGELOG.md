@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Laravel's class aliases are followed** (#165). `AliasLoader` turns each entry of `config/app.php`'s `aliases`, and each `extra.laravel.aliases` of a discovered package, into a `class_alias()` at boot, so `\MailHelper::setMailDriver()` in FreeScout is `App\Misc\Mail::setMailDriver()`. exocomp read it as a `resolved` call on a global class named `MailHelper` that does not exist, so `callers-of`, `references-to`, `calls-from`, `reaches` and `graph` missed every such call without saying so. A global name an alias registers is now the class it names, as sure as the registration: `resolved` for `config/app.php`, `inferred` for package discovery (from `bootstrap/cache/packages.php`, or `vendor/composer/installed.json` less the application's `dont-discover`). The name written is the alias's, so a reference to the class through it is at most `inferred`. `Facade::defaultAliases()->merge([...])` is read too, and so are the framework's defaults where `config/app.php` sets no aliases (Laravel 11 on). An alias table built any other way is not guessed at; a call it might explain says so. In FreeScout, `callers-of 'App\Misc\Mail::setMailDriver'` finds 5 callers, not 3; `references-to 'App\Misc\Helper'` 444 references, not 21; `references-to 'TorMorten\Eventy\Facades\Events'` 270, not 0.
+- **`facade` follows a class alias** (#165): `facade Eventy` and `facade Minify` find the facade the alias names, where they said "not a facade".
+- **A static call on a global class nothing declares or registers is unresolved** (#165), with the reason `MailHelper: no such class is indexed or autoloadable, and no alias registers it`, rather than a `resolved` call on a class that does not exist. `callers-of` and `references-to` count it as unresolved.
+
 ## [0.10.4] - 2026-12-10
 
 ### Fixed

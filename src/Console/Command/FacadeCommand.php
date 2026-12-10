@@ -11,6 +11,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Vusys\Exocomp\Analysis\ImportKind;
 use Vusys\Exocomp\Console\CommandContext;
 use Vusys\Exocomp\Console\IndexedFrameworkCommand;
+use Vusys\Exocomp\Framework\Laravel\ClassAliases;
 use Vusys\Exocomp\Framework\Laravel\FacadeResolver;
 use Vusys\Exocomp\Index\SymbolGraph;
 use Vusys\Exocomp\Output\Address;
@@ -57,7 +58,7 @@ final class FacadeCommand extends IndexedFrameworkCommand
 
         if (! $facade instanceof LoadedClass) {
             throw new SymbolNotFound($ref->owner, sprintf(
-                '"%s" is not a facade — nothing by that name extends %s. Facades are tried as %s%s first, then as a class in this project, then as a class this project imports by that name.',
+                '"%s" is not a facade — nothing by that name extends %s. Facades are tried as %s%s first, then as a class in this project, then as the class a Laravel alias of that name names, then as a class this project imports by that name.',
                 $ref->owner,
                 'Illuminate\Support\Facades\Facade',
                 'Illuminate\Support\Facades\\',
@@ -118,8 +119,9 @@ final class FacadeCommand extends IndexedFrameworkCommand
 
     /**
      * Every class a short name could be: each one the index declares, not only the first, since
-     * a package facade often shares its short name with the class behind it; then each one a
-     * project file imports under that name, which is how a facade in `vendor/` is found.
+     * a package facade often shares its short name with the class behind it; then the class a
+     * Laravel alias of that name names, `Eventy` (#165); then each one a project file imports
+     * under that name, which is how a facade in `vendor/` is found.
      *
      * @return iterable<string>
      */
@@ -129,6 +131,12 @@ final class FacadeCommand extends IndexedFrameworkCommand
             if ($record->isClassLike()) {
                 yield $record->fqn;
             }
+        }
+
+        $aliased = new ClassAliases($context->project)->of($short)?->fqn;
+
+        if ($aliased !== null) {
+            yield $aliased;
         }
 
         foreach ($graph->pathsMentioning($short) as $path) {

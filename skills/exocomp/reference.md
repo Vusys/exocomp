@@ -220,7 +220,7 @@ parsed out of ordinary PHP and SQL. The application is never booted, so these wo
 | Command | Notes |
 | --- | --- |
 | `model <class>` | table, attributes, attribute defaults, casts, fillable/guarded/hidden, accessors, relations and their target classes, global scopes, traits, and the `@property` block, each fact saying which class it came from. Each annotated property says what backs it. `--only=relation`, `--only=attributes` (defaults), `--only=annotated` and so on |
-| `facade <Facade[::method]>` | what runs, through the accessor and the container, and where the method is declared |
+| `facade <Facade[::method]>` | what runs, through the accessor and the container, and where the method is declared; a Laravel class alias (`Eventy`) is followed to its facade |
 | `schema [table]` | columns and indexes rebuilt from the squashed dump plus every migration since; omit the table to list them all |
 | `config <key>` | where a dotted key is defined and everywhere it is read. `--defined` skips the corpus scan |
 | `bindings [filter]` | container bindings, interface to concrete, contextual ones included |
@@ -474,7 +474,11 @@ a grep and present the result as complete.
 - **A `__call` that computes its target**, one that parses a prefix or reads out of an array. A
   single-statement forwarder to a typed property is followed one step. Anything more involved is declined,
   because following it would mean evaluating the method. Also **string callables, `call_user_func` with a
-  computed callable, `$obj->$method()`, variable class names, `extract()`, `class_alias()`**.
+  computed callable, `$obj->$method()`, variable class names, `extract()`, a `class_alias()` with computed
+  names**. A literal `class_alias()` is followed, and so are Laravel's class aliases: `\Helper::x()` is
+  the class `config/app.php`'s `aliases` names (`resolved`), and `\Eventy::x()` the one a package registers
+  by discovery (`inferred`). An alias table built some other way is named in the reason of each call it
+  could explain. A static call on a global class nothing declares or registers is unresolved.
 - **Eloquent's builder methods as targets.** A chain is typed through them to the model it hands back, but
   `Order::where(...)->update(...)` is not resolved to the framework's `update()`. A chain through a macro,
   `when()`, `tap()` or a callback stops, and says why. A reference search can rule such a call *out* (see the
