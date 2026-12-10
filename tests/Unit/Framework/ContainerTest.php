@@ -6,6 +6,7 @@ namespace Vusys\Exocomp\Tests\Unit\Framework;
 
 use PHPUnit\Framework\TestCase;
 use Vusys\Exocomp\Tests\Support\Cli;
+use Vusys\Exocomp\Tests\Support\TemporaryProject;
 
 /**
  * Tier E — the container: bindings, facades and the morph map.
@@ -97,6 +98,49 @@ final class ContainerTest extends TestCase
 
         $this->assertStringContainsString('not resolved', $output);
         $this->assertStringContainsString('forwarded, macroed, or handled by __call', $output);
+    }
+
+    public function test_a_method_that_is_not_placed_is_an_incomplete_answer_at_the_concrete_class(): void
+    {
+        // #137: the method was not found, so the answer is not a found one. #144: the record's
+        // `file` is the concrete class's file, not its name.
+        $run = Cli::inLaravel(['facade', 'Direct::nowhere', '--json']);
+        $records = array_map(static fn (string $line): mixed => json_decode($line, true), explode("\n", trim($run->output)));
+        $method = array_values(array_filter($records, static fn (mixed $record): bool => is_array($record) && ($record['unresolved'] ?? false) === true));
+
+        $this->assertSame(3, $run->exitCode);
+        $this->assertIsArray($records[0]);
+        $this->assertFalse($records[0]['found']);
+        $this->assertFalse($records[0]['complete']);
+        $this->assertCount(1, $method);
+        $this->assertSame('app/Services/ReportBuilder.php', $method[0]['file']);
+        $this->assertSame('App\Services\ReportBuilder', $method[0]['fqn']);
+        $this->assertSame('App\Services\ReportBuilder::nowhere', $method[0]['text']);
+    }
+
+    public function test_a_facade_whose_concrete_class_is_unknown_is_an_incomplete_answer(): void
+    {
+        $project = TemporaryProject::copyOfLaravel();
+
+        try {
+            $project->write('app/Facades/Panel.php', <<<'PHP'
+                <?php
+                namespace App\Facades;
+                use Illuminate\Support\Facades\Facade;
+                class Panel extends Facade
+                {
+                    protected static function getFacadeAccessor(): string { return 'panel'; }
+                }
+                PHP);
+
+            $method = Cli::inProject($project, ['facade', 'App\Facades\Panel::current']);
+            $this->assertSame(3, $method->exitCode, $method->errors);
+            $this->assertStringContainsString('current   the concrete class is unknown, so the method cannot be placed', $method->output);
+
+            $this->assertSame(3, Cli::inProject($project, ['facade', 'App\Facades\Panel'])->exitCode);
+        } finally {
+            $project->destroy();
+        }
     }
 
     public function test_a_method_the_facade_itself_declares_is_found_on_the_facade(): void
