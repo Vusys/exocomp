@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`overrides` on a trait method lists the classes that redeclare it** (#147). It looked down from a class through its subclasses and from an interface through its implementors, but not from a trait through the classes using it, so `overrides 'App\Models\Traits\Searchable::advancedTextSearch'` in Snipe-IT listed only the trait's own declaration and exited 1 with `"complete":true`, while five models replace it. It now looks down through every class that uses the trait, directly, through a parent or through another trait that uses it, and lists each redeclaration as overriding it: in Snipe-IT, 6 declarations, exit 0.
+
 ## [0.12.0] - 2026-12-10
 
 ### Fixed

@@ -261,11 +261,12 @@ final class SymbolGraph
             }
         }
 
-        // Down from a class through its subclasses, and from an interface through everything
-        // that implements it, however indirectly.
+        // Down from a class through its subclasses, from an interface through everything
+        // that implements it, and from a trait through everything that uses it, however
+        // indirectly: a class's own method replaces a trait's.
         $descendants = [];
 
-        foreach ([...$this->subclasses($ownerFqn, true), ...$this->implementors($ownerFqn, true)] as $descendant) {
+        foreach ([...$this->subclasses($ownerFqn, true), ...$this->implementors($ownerFqn, true), ...$this->traitUsers($ownerFqn, true)] as $descendant) {
             $descendants[Identifier::fold($descendant->fqn)] = $descendant;
         }
 
