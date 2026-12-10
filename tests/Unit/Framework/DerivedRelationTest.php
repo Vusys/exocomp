@@ -63,6 +63,14 @@ final class DerivedRelationTest extends TestCase
                     {
                         return $this->somethingUnread()->where('x', 1);
                     }
+
+                    /**
+                     * @return Relation
+                     */
+                    public function documented()
+                    {
+                        return $this->somethingUnread()->where('x', 2);
+                    }
                 }
                 PHP,
         ]);
@@ -85,6 +93,7 @@ final class DerivedRelationTest extends TestCase
                 ['audits', 20, 'hasMany  App\Models\Log', 'inferred', 'built on logs()', false],
                 ['journal', 5, 'hasMany  App\Models\Log', 'inferred', 'built on checkouts()', false],
                 ['inherited', 30, 'hasMany', 'inferred', 'derived from another relation, so the related class is not named in this method', true],
+                ['documented', 38, 'relation', 'textual', 'its docblock says it returns Relation, but no relation it is built on could be read, so the related class is not read', true],
             ],
             array_map(static fn (array $record): array => [$record['name'], $record['line'], $record['value'], $record['confidence'], $record['note'] ?? null, $record['unresolved'] ?? false], $this->records($run)),
         );

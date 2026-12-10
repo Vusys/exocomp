@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Vusys\Exocomp\Framework\Laravel;
 
+use PhpParser\Comment\Doc;
 use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\MethodCall;
@@ -385,6 +386,7 @@ final class ModelReader
 
                 if ($built === null) {
                     $this->recordDerivedRelation($class, $method, $name);
+                    $this->recordDocumentedRelation($class, $method, $name);
 
                     continue;
                 }
@@ -539,6 +541,42 @@ final class ModelReader
             $class->path,
             $method->getStartLine(),
             'derived from another relation, so the related class is not named in this method',
+            $class->fqn,
+        );
+    }
+
+    /**
+     * A method with no return type whose relation could not be read, but whose docblock says
+     * it returns one: `@return Relation` above `return $this->assetlog()->where(…)`, where
+     * `assetlog()` is out of reach. A docblock is a claim, not code, so it does not make a
+     * relation; it does make the method one this reader could not read, and says so.
+     */
+    private function recordDocumentedRelation(LoadedClass $class, Node\Stmt\ClassMethod $method, string $name): void
+    {
+        $doc = $method->getDocComment();
+
+        // Only the shape of one built on another: a stale `@return Relation` above a count is not a relation.
+        if ($method->getReturnType() !== null || ! $doc instanceof Doc || ! $this->returnedThisCall($method) instanceof MethodCall || isset($this->claimed['relation:'.strtolower($name)])) {
+            return;
+        }
+
+        $return = $this->docblocks->read($doc->getText())['return'];
+        $short = $return === null ? '' : ltrim((string) strrchr('\\'.$return, '\\'), '\\');
+
+        if (! in_array(strtolower($short), [...self::RELATIONS, 'relation', 'hasoneormany', 'morphoneormany'], true)) {
+            return;
+        }
+
+        $this->claimed['relation:'.strtolower($name)] = true;
+
+        $this->declined[] = new ModelFact(
+            'relation',
+            $name,
+            lcfirst($short),
+            Confidence::Textual,
+            $class->path,
+            $method->getStartLine(),
+            'its docblock says it returns '.$short.', but no relation it is built on could be read, so the related class is not read',
             $class->fqn,
         );
     }
