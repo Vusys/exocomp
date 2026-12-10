@@ -395,15 +395,15 @@ final class ReachesCommand extends GraphCommand
 
         $pattern = substr($from, strlen('route:'));
         $profile = $this->laravel($context);
+        // The providers that load the route files are found by inheritance, so the graph is
+        // brought level first.
+        $context->index()->freshness()->full();
         $graph = $context->index()->graph(validate: false);
         $reader = new RouteReader(new RouteNamespace($graph, new ClassSource($context->project, $graph, $context->locator))->root());
-        $reader->readDirectory(
-            $profile->routesDirectory($context->project),
-            static fn (string $absolute): string => $context->project->displayPath($absolute),
-        );
+        $reader->readProject($context->project, $graph);
 
         // The table Laravel builds, not the route files: they only place each route.
-        $reader = RouteTable::forProject($context->project, $routes, $reader->routes(), $profile->routesDirectory($context->project));
+        $reader = RouteTable::forProject($context->project, $routes, $reader->routes(), $profile->routesDirectory($context->project), $reader->unfollowed());
 
         // Which table, and whether it is older than the route files, matter as much to a walk.
         $notes = [...$notes, ...$reader->notes()];

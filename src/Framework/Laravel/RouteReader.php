@@ -6,9 +6,14 @@ namespace Vusys\Exocomp\Framework\Laravel;
 
 use PhpParser\Node;
 use PhpParser\Node\Expr;
+use PhpParser\NodeFinder;
 use Vusys\Exocomp\Analysis\Analyser;
 use Vusys\Exocomp\Analysis\LiteralValue;
+use Vusys\Exocomp\Index\SymbolGraph;
+use Vusys\Exocomp\Index\SymbolRecord;
 use Vusys\Exocomp\Output\Counted;
+use Vusys\Exocomp\Project\LoadedFiles;
+use Vusys\Exocomp\Project\Project;
 use Vusys\Exocomp\Source\ParseFailure;
 use Vusys\Exocomp\Source\SourceFile;
 use Vusys\Exocomp\Symbol\Confidence;
@@ -83,6 +88,30 @@ final class RouteReader
 
     private int $filesRead = 0;
 
+    /** @var array<string, true> the route files read, by absolute path, so none is read twice */
+    private array $read = [];
+
+    /** @var list<string> where a route file is loaded from a path that cannot be read off the page */
+    private array $unfollowed = [];
+
+    /** The directory of the file being walked, which `__DIR__` names. */
+    private string $directory = '';
+
+    private string $root = '';
+
+    /** @var callable(string): string */
+    private $displayPath = 'strval';
+
+    /**
+     * The arguments of `withRouting()`, in order, for a call that gives them by position.
+     *
+     * @var list<string>
+     */
+    private const array WITH_ROUTING = ['using', 'web', 'api', 'commands', 'channels', 'pages', 'health', 'apiPrefix', 'then'];
+
+    /** A group prefix that is computed: one or more segments, matched as such. */
+    public const string COMPUTED = '{*}';
+
     /**
      * @param  ?string  $rootNamespace  what a string-named controller is relative to, read off
      *                                  the application's route provider by {@see RouteNamespace}
@@ -91,6 +120,32 @@ final class RouteReader
         private readonly ?string $rootNamespace = null,
         private readonly Analyser $analyser = new Analyser,
     ) {}
+
+    /**
+     * The route files, read the way Laravel loads them (#142, #148): from `bootstrap/app.php`'s
+     * `withRouting()`, then from every service provider (`->group(<path>)`, `loadRoutesFrom()`
+     * and `require`), each under the prefix and name it is loaded with, following what those
+     * files `require` in turn. A file in `routes/` that nothing was seen to load is read as it
+     * stands, as before.
+     */
+    public function readProject(Project $project, SymbolGraph $graph): self
+    {
+        $this->root = $project->root;
+        $this->displayPath = $project->displayPath(...);
+        $root = new RouteContext(namespace: $this->rootNamespace ?? '');
+
+        $this->readSource($project->path('bootstrap/app.php'), function (array $statements) use ($root): void {
+            $this->withRouting($statements, $root);
+        });
+
+        foreach ($this->providers($project, $graph) as $provider) {
+            $this->readSource($provider, function (array $statements, string $path) use ($root): void {
+                $this->walk($statements, $root, $path);
+            });
+        }
+
+        return $this->readDirectory($project->path('routes'), $project->displayPath(...));
+    }
 
     /**
      * @param  callable(string): string  $displayPath
@@ -112,7 +167,9 @@ final class RouteReader
         sort($files);
 
         foreach ($files as $absolute) {
-            $this->readFile($absolute, $displayPath($absolute));
+            if (! isset($this->read[LoadedFiles::normalise($absolute)])) {
+                $this->readFile($absolute, $displayPath($absolute), new RouteContext(namespace: $this->rootNamespace ?? ''));
+            }
         }
 
         return $this;
@@ -140,6 +197,16 @@ final class RouteReader
     }
 
     /**
+     * Each place a route file is loaded from that was not followed, and why.
+     *
+     * @return list<string>
+     */
+    public function unfollowed(): array
+    {
+        return $this->unfollowed;
+    }
+
+    /**
      * @return list<string>
      */
     public function notes(): array
@@ -151,8 +218,30 @@ final class RouteReader
         return $this->notes;
     }
 
-    private function readFile(string $absolute, string $path): void
+    private function readFile(string $absolute, string $path, RouteContext $context): void
     {
+        $this->read[LoadedFiles::normalise($absolute)] = true;
+
+        $this->readSource($absolute, function (array $statements, string $path) use ($context): void {
+            $this->filesRead++;
+            $this->walk($statements, $context, $path);
+        }, $path);
+    }
+
+    /**
+     * Parses a file and hands its statements on, with `__DIR__` set to its directory for as
+     * long as they are walked.
+     *
+     * @param  callable(array<int, Node>, string): void  $then
+     */
+    private function readSource(string $absolute, callable $then, ?string $path = null): void
+    {
+        if (! is_file($absolute)) {
+            return;
+        }
+
+        $path ??= ($this->displayPath)($absolute);
+
         try {
             [, $statements] = $this->analyser->analyseWithAst(SourceFile::fromPath($absolute, $path));
         } catch (ParseFailure $failure) {
@@ -161,8 +250,168 @@ final class RouteReader
             return;
         }
 
-        $this->filesRead++;
-        $this->walk($statements, new RouteContext(namespace: $this->rootNamespace ?? ''), $path);
+        $directory = $this->directory;
+        $this->directory = dirname($absolute);
+        $then($statements, $path);
+        $this->directory = $directory;
+    }
+
+    /**
+     * `->withRouting(web: …, api: …, apiPrefix: …, then: fn () => …)` in `bootstrap/app.php`:
+     * the web files under the `web` group, the api files under `api` and its prefix, and
+     * whatever `using` or `then` registers.
+     *
+     * @param  array<int, Node>  $statements
+     */
+    private function withRouting(array $statements, RouteContext $root): void
+    {
+        foreach (new NodeFinder()->findInstanceOf($statements, Expr\MethodCall::class) as $call) {
+            if (! $call->name instanceof Node\Identifier || $call->name->toString() !== 'withRouting') {
+                continue;
+            }
+
+            $given = [];
+
+            foreach (Analyser::arguments($call) as $position => $argument) {
+                $name = $argument->name?->toString() ?? self::WITH_ROUTING[$position] ?? null;
+
+                if ($name !== null) {
+                    $given[$name] = $argument->value;
+                }
+            }
+
+            $prefix = 'api';
+
+            if (isset($given['apiPrefix'])) {
+                $literal = LiteralValue::scalar($given['apiPrefix']);
+                $prefix = is_string($literal) ? $literal : self::COMPUTED;
+            }
+
+            foreach (['web' => $root->with('', '', ['web'], null), 'api' => $root->with($prefix, '', ['api'], null)] as $group => $context) {
+                $paths = $given[$group] ?? null;
+                $paths = $paths instanceof Expr\Array_ ? array_map(static fn (Node\ArrayItem $item): Expr => $item->value, $paths->items) : ($paths === null ? [] : [$paths]);
+
+                foreach ($paths as $path) {
+                    $this->load($path, $context, 'bootstrap/app.php', $call->getStartLine());
+                }
+            }
+
+            foreach (['using', 'then'] as $callback) {
+                $closure = $given[$callback] ?? null;
+
+                if ($closure instanceof Expr\Closure || $closure instanceof Expr\ArrowFunction) {
+                    $this->walk([$closure], $root, 'bootstrap/app.php');
+                }
+            }
+        }
+    }
+
+    /**
+     * The classes that may load route files: every service provider the index can see, and any
+     * `bootstrap/providers.php` names that does not extend one it can.
+     *
+     * @return list<string> absolute paths
+     */
+    private function providers(Project $project, SymbolGraph $graph): array
+    {
+        // ponytail: a provider list for routes alone; it belongs on the shared provider reader
+        // once there is one.
+        $records = [
+            ...$graph->subclasses(LaravelProfile::SERVICE_PROVIDER, recursive: true),
+            ...$graph->subclasses('Illuminate\Foundation\Support\Providers\RouteServiceProvider', recursive: true),
+        ];
+
+        $listed = $project->path('bootstrap/providers.php');
+
+        if (is_file($listed)) {
+            try {
+                [, $statements] = $this->analyser->analyseWithAst(SourceFile::fromPath($listed, 'bootstrap/providers.php'));
+            } catch (ParseFailure) {
+                $statements = [];
+            }
+
+            foreach (new NodeFinder()->findInstanceOf($statements, Expr\ClassConstFetch::class) as $fetch) {
+                $class = LiteralValue::className($fetch);
+                $record = $class === null ? null : $graph->classLike($class);
+
+                if ($record instanceof SymbolRecord) {
+                    $records[] = $record;
+                }
+            }
+        }
+
+        $paths = array_values(array_unique(array_map(static fn (SymbolRecord $record): string => $project->path($record->path), $records)));
+        sort($paths);
+
+        return $paths;
+    }
+
+    /**
+     * Reads the route file a path names, under the context it is loaded in, or says it could not.
+     */
+    private function load(Expr $expression, RouteContext $context, string $path, int $line): void
+    {
+        $target = $this->pathOf($expression);
+
+        if ($target === null) {
+            $this->unfollowed[] = sprintf('%s:%d loads a route file from a computed path, which is not followed', $path, $line);
+
+            return;
+        }
+
+        // A relative path is found beside the including file, as PHP falls back to.
+        if (! str_starts_with($target, '/')) {
+            $target = is_file($this->directory.'/'.$target) ? $this->directory.'/'.$target : $this->root.'/'.$target;
+        }
+
+        $target = LoadedFiles::normalise($target);
+
+        if (isset($this->read[$target])) {
+            return;
+        }
+
+        if (! is_file($target)) {
+            $this->unfollowed[] = sprintf('%s:%d loads %s, which is not there', $path, $line, ($this->displayPath)($target));
+
+            return;
+        }
+
+        $this->readFile($target, ($this->displayPath)($target), $context);
+    }
+
+    /**
+     * A path written as literals, `__DIR__`, `base_path(…)` and `dirname(…)` joined by `.`.
+     */
+    private function pathOf(Expr $expression): ?string
+    {
+        if ($expression instanceof Expr\BinaryOp\Concat) {
+            $left = $this->pathOf($expression->left);
+            $right = $this->pathOf($expression->right);
+
+            return $left === null || $right === null ? null : $left.$right;
+        }
+
+        if ($expression instanceof Node\Scalar\MagicConst\Dir) {
+            return $this->directory;
+        }
+
+        if ($expression instanceof Node\Scalar\String_) {
+            return $expression->value;
+        }
+
+        if (! $expression instanceof Expr\FuncCall || ! $expression->name instanceof Node\Name) {
+            return null;
+        }
+
+        $arguments = Analyser::arguments($expression);
+        $first = isset($arguments[0]) ? $this->pathOf($arguments[0]->value) : '';
+        $levels = isset($arguments[1]) ? LiteralValue::scalar($arguments[1]->value) : 1;
+
+        return match (strtolower($expression->name->toString())) {
+            'base_path' => $first === null ? null : rtrim($this->root.'/'.ltrim($first, '/'), '/'),
+            'dirname' => $first === null || $first === '' || ! is_int($levels) || $levels < 1 ? null : dirname($first, $levels),
+            default => null,
+        };
     }
 
     /**
@@ -172,9 +421,35 @@ final class RouteReader
     {
         foreach ($statements as $statement) {
             if ($statement instanceof Node\Stmt\Expression) {
-                $this->registration($statement->expr, $context, $path);
+                $expression = $statement->expr;
 
-                continue;
+                // `require base_path('routes/web/hardware.php')` and a provider's
+                // `$this->loadRoutesFrom(__DIR__.'/../Routes/web.php')`: the file is read here,
+                // under the groups around this line.
+                if ($expression instanceof Expr\Include_) {
+                    $this->load($expression->expr, $context, $path, $expression->getStartLine());
+
+                    continue;
+                }
+
+                if ($expression instanceof Expr\MethodCall && $expression->name instanceof Node\Identifier && $expression->name->toString() === 'loadRoutesFrom') {
+                    $first = Analyser::arguments($expression)[0] ?? null;
+
+                    if ($first instanceof Node\Arg) {
+                        $this->load($first->value, $context, $path, $expression->getStartLine());
+                    }
+
+                    continue;
+                }
+
+                if ($this->chain($expression) !== []) {
+                    $this->registration($expression, $context, $path);
+
+                    continue;
+                }
+
+                // Anything else may hold routes in a callback, as `$this->routes(function () {…})`
+                // does in a provider, so it is read like any other statement.
             }
 
             // Routes inside an `if` or a `foreach` are still routes. The condition cannot be
@@ -271,6 +546,8 @@ final class RouteReader
         $middleware = [];
         $body = null;
 
+        $file = null;
+
         foreach ($links[$groupIndex]['args'] as $argument) {
             if ($argument->value instanceof Expr\Closure || $argument->value instanceof Expr\ArrowFunction) {
                 $body = $argument->value;
@@ -278,10 +555,17 @@ final class RouteReader
                 continue;
             }
 
+            // `->group(base_path('routes/api.php'))`: a file of routes rather than a callback.
+            if (! $argument->value instanceof Expr\Array_) {
+                $file = $argument->value;
+
+                continue;
+            }
+
             // `Route::group(['prefix' => 'api', 'as' => 'api.'], …)` — the array form.
             foreach (LiteralValue::pairs($argument->value) as $pair) {
                 match ($pair['key']) {
-                    'prefix' => $prefix = (string) $pair['value'],
+                    'prefix' => $prefix = $pair['value'] ?? self::COMPUTED,
                     'as' => $name = (string) $pair['value'],
                     'namespace' => $namespace = (string) $pair['value'],
                     default => null,
@@ -291,12 +575,20 @@ final class RouteReader
             $middleware = [...$middleware, ...$this->optionList($argument->value, 'middleware')];
         }
 
-        if ($body === null) {
+        if ($body === null && $file === null) {
             return;
         }
 
         $attributes = array_values(array_filter($links, static fn (int $index): bool => $index !== $groupIndex, ARRAY_FILTER_USE_KEY));
         $inner = $this->attributes($attributes, $context)->with($prefix, $name, $middleware, null, $namespace);
+
+        if ($file !== null) {
+            $this->load($file, $inner, $path, $links[$groupIndex]['line']);
+        }
+
+        if ($body === null) {
+            return;
+        }
 
         foreach ($body->getStmts() as $statement) {
             $this->walk([$statement], $inner, $path);
@@ -323,7 +615,7 @@ final class RouteReader
 
         foreach ($links as $link) {
             match (strtolower($link['name'])) {
-                'prefix' => $prefix = $this->firstString($link['args']) ?? $prefix,
+                'prefix' => $prefix = $this->firstString($link['args']) ?? ($link['args'] === [] ? $prefix : self::COMPUTED),
                 'name', 'as' => $name = $this->firstString($link['args']) ?? $name,
                 'controller' => $controller = $this->firstClass($link['args']),
                 'namespace' => $namespace = $this->firstString($link['args']) ?? $namespace,

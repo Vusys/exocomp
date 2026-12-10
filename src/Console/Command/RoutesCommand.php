@@ -55,16 +55,19 @@ final class RoutesCommand extends IndexedFrameworkCommand
         $graph = $this->graph($input, $context, $notes);
         $profile = $this->laravel($context);
 
+        // Route files are found through the service providers, which are found by inheritance,
+        // so a provider written since the last pass has to be in the graph first.
+        if (! $this->boolOption($input, 'no-sync')) {
+            $context->index()->freshness($this->boolOption($input, 'vendor'))->full();
+        }
+
         // The root namespace is what makes a string-named controller a name anything else can
         // be asked about. Without it the answer names classes that do not exist.
         $reader = new RouteReader(new RouteNamespace($graph, new ClassSource($context->project, $graph, $context->locator))->root());
-        $reader->readDirectory(
-            $profile->routesDirectory($context->project),
-            static fn (string $absolute): string => $context->project->displayPath($absolute),
-        );
+        $reader->readProject($context->project, $graph);
 
         // The table Laravel builds, not the route files: they only place each route.
-        $reader = RouteTable::forProject($context->project, $this->stringOption($input, 'routes'), $reader->routes(), $profile->routesDirectory($context->project));
+        $reader = RouteTable::forProject($context->project, $this->stringOption($input, 'routes'), $reader->routes(), $profile->routesDirectory($context->project), $reader->unfollowed());
 
         $filter = $this->stringArgument($input, 'filter');
         $method = $this->stringOption($input, 'method');
