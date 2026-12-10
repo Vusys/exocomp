@@ -413,7 +413,7 @@ final class SymbolLocator
             return false;
         }
 
-        return preg_match('/\b(?:class|interface|trait|enum)\s+'.preg_quote($shortName, '/').'\b/i', $contents) === 1;
+        return preg_match('/\b(?:class|interface|trait|enum|function)\s+&?\s*'.preg_quote($shortName, '/').'\b/i', $contents) === 1;
     }
 
     /**

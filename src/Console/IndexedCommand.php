@@ -152,7 +152,8 @@ abstract class IndexedCommand extends ExocompCommand
      */
     protected function knownAddress(SymbolRef $ref, SymbolGraph $graph, CommandContext $context): SymbolRef
     {
-        if ($graph->namedClassLike($ref->owner) instanceof SymbolRecord) {
+        if ($graph->namedClassLike($ref->owner) instanceof SymbolRecord
+            || (! $ref->hasMember() && $graph->function($ref->owner) instanceof SymbolRecord)) {
             return $ref;
         }
 
