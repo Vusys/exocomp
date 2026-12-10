@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A call on the result of a project function is typed from its return type** (#153). `core()->getCurrentChannel()` was unresolved with "no declaration of it is indexed", although the index holds `core()`: a function's return type was never recorded, and an unqualified call in a namespace was looked up only under the namespaced name. The index now records a function's native return type and the class its `@return` names, and the call falls back to the global function as PHP does, so the native type is `resolved` and the `@return` `inferred`. In Bagisto, `callers-of 'Webkul\Core\Core::getCurrentChannel'` resolves all 112 callers, where 105 were unresolved. A function that declares no class-like return type says so. The index format changed, so the cache is rebuilt on first use.
+
 ## [0.10.4] - 2026-12-10
 
 ### Fixed

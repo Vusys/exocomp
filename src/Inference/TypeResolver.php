@@ -1662,22 +1662,31 @@ final readonly class TypeResolver
     private function functionReturnType(Node\Name $name, Node\Expr\FuncCall $call): ResolvedType
     {
         $fqn = ltrim(Analyser::resolvedName($name), '\\');
-
-        foreach ($this->graph->byFqn($fqn) as $record) {
-            if ($record->kind === SymbolKind::FunctionDecl && $record->typeFqn !== null) {
-                return ResolvedType::declared($record->typeFqn);
-            }
-        }
+        $unqualified = ! $name->isQualified() && ! $name->isFullyQualified();
 
         // An unqualified call in a namespace falls back to the global function, as PHP does.
+        $function = $this->graph->function($fqn) ?? ($unqualified ? $this->graph->function($name->getLast()) : null);
+
+        if ($function?->typeFqn !== null) {
+            return ResolvedType::resolvedBy($function->typeFqn, sprintf('the declared return type of %s()', $function->name));
+        }
+
+        if ($function?->inferredFqn !== null) {
+            return ResolvedType::inferred($function->inferredFqn, sprintf('the %s of %s()', $function->inferredReason, $function->name));
+        }
+
+        // An indexed vendor helper with a conditional `@return`, `request()`, is still evaluated
+        // against the call by the reading of installed functions.
         $installed = $this->installed?->returnType($fqn, $call)
-            ?? ($name->isQualified() || $name->isFullyQualified() ? null : $this->installed?->returnType($name->getLast(), $call));
+            ?? ($unqualified ? $this->installed?->returnType($name->getLast(), $call) : null);
 
         if ($installed instanceof ResolvedType) {
             return $installed;
         }
 
-        return ResolvedType::unknown(sprintf('the return type of %s() was not read — no declaration of it is indexed', $name->getLast()));
+        return ResolvedType::unknown($function instanceof SymbolRecord
+            ? sprintf('%s() declares no class-like return type', $function->name)
+            : sprintf('the return type of %s() was not read — no declaration of it is indexed', $name->getLast()));
     }
 
     /**
