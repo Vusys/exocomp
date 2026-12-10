@@ -41,9 +41,9 @@ final class SymbolLocator
 
     /**
      * Consulted only when everything else has missed: given a name nothing declares, it returns
-     * the one name that is really declared, or null when there is not exactly one.
+     * the names really declared with its short name.
      *
-     * @var (callable(string): ?string)|null
+     * @var (callable(string): list<string>)|null
      */
     private $correction;
 
@@ -70,7 +70,7 @@ final class SymbolLocator
      * index hangs off the context that is built *from* this locator. The dependency is real and
      * it points the other way; a setter is the honest way to say so.
      *
-     * @param  (callable(string): ?string)|null  $correction
+     * @param  (callable(string): list<string>)|null  $correction
      */
     public function correctWith(?callable $correction): void
     {
@@ -142,7 +142,13 @@ final class SymbolLocator
             return $located;
         }
 
-        $corrected = $this->corrected($ref->owner, $speculative);
+        try {
+            $corrected = $this->corrected($ref->owner, $speculative);
+        } catch (AmbiguousName $ambiguous) {
+            $this->withdrawScanAdvice($before);
+
+            throw $ambiguous;
+        }
 
         if ($corrected instanceof LocatedDeclaration) {
             $this->withdrawScanAdvice($before);
@@ -207,7 +213,16 @@ final class SymbolLocator
             return null;
         }
 
-        $real = ($this->correction)($owner);
+        $names = ($this->correction)($owner);
+
+        // A bare short name carried by several classes is a question with more than one answer,
+        // not a miss: "no declaration found — pass --scan" was false, and sent the reader off on
+        // a slow search that could not help.
+        if (count($names) > 1 && ! str_contains($owner, '\\')) {
+            throw new AmbiguousName($owner, $names);
+        }
+
+        $real = count($names) === 1 ? $names[0] : null;
 
         if ($real === null || strcasecmp($real, $owner) === 0) {
             return null;

@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A short name carried by several classes names them** (#134). `show CategoryResource`, `members`, `callers-of`, `references-to` and the inheritance queries said "no declaration found" and advised `--scan`, which could not help. They now say `"CategoryResource" is ambiguous — it is declared as …`, up to three names and then a pointer to `locate`, and exit 1.
+- **`subclasses`, `implementors` and `traits-users` treat a short name as its full name** (#156). The class it is corrected to is checked for kind, so `implementors` of a class and `traits-users` of a class are errors rather than "1 implementor" and "0 users", and an indexed class is no longer said to be outside the indexed source roots.
+
 ## [0.10.2] - 2026-11-27
 
 ### Fixed

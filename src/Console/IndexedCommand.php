@@ -14,6 +14,7 @@ use Vusys\Exocomp\Output\Address;
 use Vusys\Exocomp\Output\Counted;
 use Vusys\Exocomp\Output\Row;
 use Vusys\Exocomp\Output\UnresolvedGroup;
+use Vusys\Exocomp\Project\AmbiguousName;
 use Vusys\Exocomp\Project\SymbolNotFound;
 use Vusys\Exocomp\Query\Pattern;
 use Vusys\Exocomp\Query\Predicates;
@@ -157,6 +158,8 @@ abstract class IndexedCommand extends ExocompCommand
 
         try {
             $located = $context->locator->locateOwner(SymbolRef::parse($ref->owner));
+        } catch (AmbiguousName $ambiguous) {
+            throw $ambiguous;
         } catch (SymbolNotFound) {
             $short = (string) array_slice(explode('\\', $ref->owner), -1)[0];
 

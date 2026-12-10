@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Vusys\Exocomp\Tests\Unit\Console;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Vusys\Exocomp\Tests\Support\Cli;
 use Vusys\Exocomp\Tests\Support\Run;
@@ -63,6 +64,37 @@ final class GuessedNamespaceTest extends TestCase
         $this->assertSame(1, $run->exitCode);
         $this->assertStringContainsString('"Alpha" is declared as', $run->errors);
         $this->assertStringContainsString('Fixtures\TierB\Deep\Alpha', $run->errors);
+    }
+
+    /**
+     * @return iterable<string, array{list<string>}>
+     */
+    public static function bareAmbiguousName(): iterable
+    {
+        yield 'show' => [['show', 'Alpha']];
+        yield 'members' => [['members', 'Alpha']];
+        yield 'callers-of' => [['callers-of', 'Alpha::value']];
+        yield 'references-to' => [['references-to', 'Alpha']];
+        yield 'subclasses' => [['subclasses', 'Alpha']];
+    }
+
+    /**
+     * @param  list<string>  $arguments
+     */
+    #[DataProvider('bareAmbiguousName')]
+    public function test_a_bare_short_name_carried_by_two_classes_names_both(array $arguments): void
+    {
+        // Two classes are called Alpha, and both are in the source roots. "No declaration found
+        // — pass --scan" was false, and the scan it advised could not have helped (#134).
+        Cli::inCorpus(['index', '--warm']);
+        $run = Cli::inCorpus($arguments);
+
+        $this->assertSame(1, $run->exitCode);
+        $this->assertSame(
+            sprintf('exocomp %s: "Alpha" is ambiguous — it is declared as Fixtures\TierB\Alpha, Fixtures\TierB\Deep\Alpha', $arguments[0]),
+            explode("\n", $run->errors)[0],
+        );
+        $this->assertStringNotContainsString('pass --scan', $run->errors);
     }
 
     public function test_a_name_that_exists_nowhere_still_gets_the_scan_advice(): void

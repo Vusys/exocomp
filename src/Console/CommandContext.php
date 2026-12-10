@@ -31,7 +31,7 @@ final class CommandContext
         public readonly OutputFormat $format,
         public readonly ?string $revision = null,
     ) {
-        $locator->correctWith($this->soleDeclarationOf(...));
+        $locator->correctWith($this->declarationsOf(...));
         $locator->placeWith($this->indexedPath(...));
     }
 
@@ -48,29 +48,32 @@ final class CommandContext
     }
 
     /**
-     * The one name really declared with this one's short name, or null when there is not
-     * exactly one.
+     * The names really declared with this one's short name.
      *
-     * This is what turns a guessed namespace from a failed command into an answered one. It is
-     * deliberately strict: a short name carried by two classes is a genuine ambiguity, and
-     * picking either would be the kind of guess that makes every other answer untrustworthy.
+     * This is what turns a guessed namespace from a failed command into an answered one. The
+     * locator acts on it only when there is exactly one: a short name carried by two classes is
+     * a genuine ambiguity, and picking either would be the kind of guess that makes every other
+     * answer untrustworthy.
      *
      * The index is read exactly as it stands and never built to answer this — a command that
      * did not need an index must not acquire one because a name was mistyped. A cold cache
      * therefore declines to correct, which is the right way round: silence, not a wrong name.
      */
-    private function soleDeclarationOf(string $owner): ?string
+    /**
+     * @return list<string>
+     */
+    private function declarationsOf(string $owner): array
     {
         $short = (string) array_slice(explode('\\', $owner), -1)[0];
 
         if ($short === '') {
-            return null;
+            return [];
         }
 
         try {
             $found = $this->index()->graph(validate: false)->byName($short);
         } catch (RuntimeException) {
-            return null;
+            return [];
         }
 
         $names = [];
@@ -83,7 +86,7 @@ final class CommandContext
             }
         }
 
-        return count($names) === 1 ? array_key_first($names) : null;
+        return array_keys($names);
     }
 
     public function index(): Index
