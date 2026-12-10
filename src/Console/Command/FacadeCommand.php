@@ -8,9 +8,11 @@ use PhpParser\Node\Stmt\ClassMethod;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
+use Vusys\Exocomp\Analysis\ImportKind;
 use Vusys\Exocomp\Console\CommandContext;
 use Vusys\Exocomp\Console\IndexedFrameworkCommand;
 use Vusys\Exocomp\Framework\Laravel\FacadeResolver;
+use Vusys\Exocomp\Index\SymbolGraph;
 use Vusys\Exocomp\Output\Address;
 use Vusys\Exocomp\Output\Result;
 use Vusys\Exocomp\Output\Row;
@@ -18,6 +20,7 @@ use Vusys\Exocomp\Output\Section;
 use Vusys\Exocomp\Project\ClassSource;
 use Vusys\Exocomp\Project\LoadedClass;
 use Vusys\Exocomp\Project\SymbolNotFound;
+use Vusys\Exocomp\Source\ParseFailure;
 use Vusys\Exocomp\Symbol\Confidence;
 use Vusys\Exocomp\Symbol\SymbolRef;
 
@@ -50,12 +53,11 @@ final class FacadeCommand extends IndexedFrameworkCommand
         $source = new ClassSource($context->project, $graph, $context->locator);
         $resolver = new FacadeResolver($source, $container);
 
-        $indexed = $graph->byName($ref->owner);
-        $facade = $resolver->facadeClass($ref->owner, $indexed === [] ? null : $indexed[0]->fqn);
+        $facade = $resolver->facadeClass($ref->owner, $this->classesNamed($ref->owner, $graph, $context));
 
         if (! $facade instanceof LoadedClass) {
             throw new SymbolNotFound($ref->owner, sprintf(
-                '"%s" is not a facade — nothing by that name extends %s. Facades are tried as %s%s first, then as a name in this project.',
+                '"%s" is not a facade — nothing by that name extends %s. Facades are tried as %s%s first, then as a class in this project, then as a class this project imports by that name.',
                 $ref->owner,
                 'Illuminate\Support\Facades\Facade',
                 'Illuminate\Support\Facades\\',
@@ -112,6 +114,36 @@ final class FacadeCommand extends IndexedFrameworkCommand
             found: $answered,
             complete: false,
         );
+    }
+
+    /**
+     * Every class a short name could be: each one the index declares, not only the first, since
+     * a package facade often shares its short name with the class behind it; then each one a
+     * project file imports under that name, which is how a facade in `vendor/` is found.
+     *
+     * @return iterable<string>
+     */
+    private function classesNamed(string $short, SymbolGraph $graph, CommandContext $context): iterable
+    {
+        foreach ($graph->byName($short) as $record) {
+            if ($record->isClassLike()) {
+                yield $record->fqn;
+            }
+        }
+
+        foreach ($graph->pathsMentioning($short) as $path) {
+            try {
+                $imports = $context->locator->analyse($context->project->path($path))->imports;
+            } catch (ParseFailure) {
+                continue;
+            }
+
+            foreach ($imports as $import) {
+                if ($import->kind === ImportKind::ClassLike && strcasecmp($import->alias, $short) === 0) {
+                    yield $import->fqn;
+                }
+            }
+        }
     }
 
     /**

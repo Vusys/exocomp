@@ -159,6 +159,47 @@ final class ContainerTest extends TestCase
         $this->assertStringContainsString('is not a facade', $run->errors);
     }
 
+    public function test_a_facade_sharing_its_short_name_with_its_class_is_found_whichever_sorts_first(): void
+    {
+        // `app/Basket/Basket.php` sorts before `app/Facades/Basket.php`, and only the first was
+        // tried, so the facade was "not a facade" (#157).
+        $project = TemporaryProject::copyOfLaravel();
+
+        try {
+            $project->write('app/Basket/Basket.php', "<?php\nnamespace App\\Basket;\nclass Basket\n{\n    public function recalculate(): self { return \$this; }\n}\n");
+            $project->write('app/Facades/Basket.php', "<?php\nnamespace App\\Facades;\nuse Illuminate\\Support\\Facades\\Facade;\nuse App\\Basket\\Basket as BaseBasket;\nclass Basket extends Facade\n{\n    protected static function getFacadeAccessor() { return BaseBasket::class; }\n}\n");
+
+            $run = Cli::inProject($project, ['facade', 'Basket::recalculate']);
+
+            $this->assertSame(0, $run->exitCode);
+            $this->assertSame('App\Facades\Basket names its class directly', $run->lines()[0]);
+            $this->assertStringContainsString('app/Facades/Basket.php:5  App\Facades\Basket  →  App\Basket\Basket', $run->output);
+            $this->assertStringContainsString('App\Basket\Basket::recalculate()', $run->output);
+        } finally {
+            $project->destroy();
+        }
+    }
+
+    public function test_a_package_facade_is_found_by_the_short_name_the_project_imports(): void
+    {
+        // The facade is in `vendor/`, which is not indexed; the project's `use` of it is how a
+        // short name reaches it (#136).
+        $project = TemporaryProject::copyOfLaravel();
+
+        try {
+            $project->write('vendor/composer/autoload_psr4.php', "<?php\nreturn [\n    'Illuminate\\\\' => [__DIR__.'/../illuminate/src'],\n    'Acme\\\\Panel\\\\' => [__DIR__.'/../acme/panel/src'],\n];\n");
+            $project->write('vendor/acme/panel/src/Facades/Panel.php', "<?php\nnamespace Acme\\Panel\\Facades;\nuse Illuminate\\Support\\Facades\\Facade;\nclass Panel extends Facade\n{\n    protected static function getFacadeAccessor(): string { return 'panel'; }\n}\n");
+            $project->write('app/Http/Home.php', "<?php\nnamespace App\\Http;\nuse Acme\\Panel\\Facades\\Panel;\nclass Home { public function show() { return Panel::current(); } }\n");
+
+            $run = Cli::inProject($project, ['facade', 'Panel']);
+
+            $this->assertSame(0, $run->exitCode);
+            $this->assertSame('Acme\Panel\Facades\Panel resolves through the container key "panel"', $run->lines()[0]);
+        } finally {
+            $project->destroy();
+        }
+    }
+
     public function test_the_morph_map_is_followed_into_the_config_file_it_lives_in(): void
     {
         // `Relation::morphMap(config('morph-map'))`. Declining this would leave the map empty on

@@ -21,6 +21,7 @@ All notable changes to this project are documented here. The format follows
 - **`dispatches` reads `$listen` entries written as quoted class names** (#166), as Laravel 5's stub wrote them. A quoted name is not a mention in the index, so the provider was never read; every event provider is now read alongside the files that name the event.
 - **A short name carried by several classes names them** (#134). `show CategoryResource`, `members`, `callers-of`, `references-to` and the inheritance queries said "no declaration found" and advised `--scan`, which could not help. They now say `"CategoryResource" is ambiguous — it is declared as …`, up to three names and then a pointer to `locate`, and exit 1.
 - **`subclasses`, `implementors` and `traits-users` treat a short name as its full name** (#156). The class it is corrected to is checked for kind, so `implementors` of a class and `traits-users` of a class are errors rather than "1 implementor" and "0 users", and an indexed class is no longer said to be outside the indexed source roots.
+- **`facade` finds a facade by its short name wherever it is** (#157, #136). Only the first indexed class of that name was tried, so a facade named after the class behind it, as Bagisto's `Core`, `Cart` and `Payment` are, was "not a facade" whenever that class's path sorted first. Every indexed class of the name is now tried, and then every class the project imports under it, which finds a package facade in `vendor/` such as Filament's `Filament`.
 
 ## [0.10.2] - 2026-11-27
 
