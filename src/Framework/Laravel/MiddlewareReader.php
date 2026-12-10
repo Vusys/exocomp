@@ -19,6 +19,10 @@ use Vusys\Exocomp\Symbol\Confidence;
  * and the calls in `bootstrap/app.php`'s `withMiddleware()` — `alias()`, `append()`,
  * `prepend()`, `group()`, `appendToGroup()`, `prependToGroup()`, `web()` and `api()`.
  *
+ * Aliases a service provider registers with `aliasMiddleware()` are read too (#159), as the
+ * modular applications that register their middleware from a package do; they are registered
+ * at boot, after the kernel's, so one of the same name wins.
+ *
  * Only what the application writes is read. The framework's own defaults (`auth`, `throttle`,
  * the classes in the stock `web` group) live in the framework, so a name only they define is
  * reported as not resolved rather than guessed.
@@ -50,6 +54,19 @@ final class MiddlewareReader
         }
 
         return $reader;
+    }
+
+    /**
+     * Adds the aliases service providers register.
+     */
+    public function withProviders(ServiceProviders $providers): self
+    {
+        foreach ($providers->followed(ServiceProviders::MIDDLEWARE) as $registration) {
+            $this->aliases[(string) $registration->key] = (string) $registration->target;
+            $this->sources[] = $registration->path;
+        }
+
+        return $this;
     }
 
     /**

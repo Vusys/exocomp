@@ -141,7 +141,7 @@ final class LoadedFiles
      * `.` and `..` folded out without resolving links, so the path stays under the project
      * root as the caller spelled it and can be shown relative to it.
      */
-    private static function normalise(string $path): string
+    public static function normalise(string $path): string
     {
         $parts = [];
 

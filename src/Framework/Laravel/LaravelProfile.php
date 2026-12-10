@@ -89,9 +89,10 @@ final class LaravelProfile implements Profile
 
     /**
      * The schema as the migration history leaves it: the squashed dump first, then everything
-     * that has run since, in filename order.
+     * that has run since, in filename order, with the directories service providers register
+     * with `loadMigrationsFrom()` read alongside `database/migrations`.
      */
-    public function schema(Project $project): SchemaReplay
+    public function schema(Project $project, ?ServiceProviders $providers = null): SchemaReplay
     {
         $replay = new SchemaReplay;
 
@@ -99,9 +100,14 @@ final class LaravelProfile implements Profile
             $replay->withDump($dump, $project->displayPath($dump));
         }
 
+        if ($providers instanceof ServiceProviders) {
+            $replay->addNotes($providers->unfollowedNote(ServiceProviders::MIGRATIONS, 'the migrations they load are missing'));
+        }
+
         return $replay->replay(
             $this->migrationsDirectory($project),
             static fn (string $absolute): string => $project->displayPath($absolute),
+            array_map(static fn (ProviderRegistration $registration): string => (string) $registration->target, $providers?->followed(ServiceProviders::MIGRATIONS) ?? []),
         );
     }
 

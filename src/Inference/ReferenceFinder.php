@@ -12,6 +12,7 @@ use Vusys\Exocomp\Framework\Laravel\Binding;
 use Vusys\Exocomp\Framework\Laravel\BladeSource;
 use Vusys\Exocomp\Framework\Laravel\ClassAliases;
 use Vusys\Exocomp\Framework\Laravel\ContainerReader;
+use Vusys\Exocomp\Framework\Laravel\ServiceProviders;
 use Vusys\Exocomp\Index\Index;
 use Vusys\Exocomp\Index\SymbolGraph;
 use Vusys\Exocomp\Index\SymbolRecord;
@@ -160,9 +161,9 @@ final class ReferenceFinder
      */
     private function bladeReferences(SymbolRef $target, SymbolGraph $graph, TypeResolver $types, Magic $magic, array $spellings, bool $declared, ?EloquentChain $eloquent, string $shortName): array
     {
-        $views = $this->project->path('resources/views');
+        $directories = $this->viewDirectories($graph);
 
-        if (! is_dir($views)) {
+        if ($directories === []) {
             return [];
         }
 
@@ -173,14 +174,17 @@ final class ReferenceFinder
         $compiler = new BladeSource;
         $found = [];
         $read = 0;
+        $files = [];
 
-        $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($views, \FilesystemIterator::SKIP_DOTS));
+        foreach ($directories as $directory) {
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS)) as $file) {
+                if ($file instanceof \SplFileInfo && str_ends_with($file->getFilename(), '.blade.php')) {
+                    $files[$file->getPathname()] = $file;
+                }
+            }
+        }
 
         foreach ($files as $file) {
-            if (! $file instanceof \SplFileInfo || ! str_ends_with($file->getFilename(), '.blade.php')) {
-                continue;
-            }
-
             $read++;
             $contents = (string) @file_get_contents($file->getPathname());
 
@@ -225,6 +229,30 @@ final class ReferenceFinder
         }
 
         return $found;
+    }
+
+    /**
+     * `resources/views`, and every view directory a service provider registers with
+     * `loadViewsFrom()` (#162), which is where a package's views live. One a provider computes
+     * is not searched, and the notes say so.
+     *
+     * @return list<string>
+     */
+    private function viewDirectories(SymbolGraph $graph): array
+    {
+        $providers = ServiceProviders::read($graph, new ClassSource($this->project, $graph, $this->locator), $this->project);
+        $this->notes = [...$this->notes, ...$providers->unfollowedNote(ServiceProviders::VIEWS, 'the views they register were not searched')];
+        $directories = [$this->project->path('resources/views')];
+
+        foreach ($providers->followed(ServiceProviders::VIEWS) as $registration) {
+            $directories[] = (string) $registration->target;
+        }
+
+        // A directory inside another is walked once, as part of the outer one.
+        $directories = array_values(array_unique(array_filter($directories, is_dir(...))));
+        sort($directories);
+
+        return array_values(array_filter($directories, static fn (string $directory): bool => ! array_any($directories, static fn (string $outer): bool => str_starts_with($directory, $outer.'/'))));
     }
 
     /**

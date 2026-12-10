@@ -17,6 +17,7 @@ use Vusys\Exocomp\Framework\Laravel\LaravelProfile;
 use Vusys\Exocomp\Framework\Laravel\ModelFact;
 use Vusys\Exocomp\Framework\Laravel\ModelReader;
 use Vusys\Exocomp\Framework\Laravel\ObserverReader;
+use Vusys\Exocomp\Framework\Laravel\ServiceProviders;
 use Vusys\Exocomp\Output\Address;
 use Vusys\Exocomp\Output\Result;
 use Vusys\Exocomp\Output\Row;
@@ -96,10 +97,12 @@ final class ModelCommand extends IndexedFrameworkCommand
             ));
         }
 
+        $providers = $this->providers($input, $context, $graph);
         $model = $reader->read(
             $record->fqn,
-            static fn (): array => $profile->schema($context->project)->tables(),
+            static fn (): array => $profile->schema($context->project, $providers)->tables(),
         );
+        $notes = [...$notes, ...$providers->unfollowedNote(ServiceProviders::MIGRATIONS, 'the tables they create are not checked against')];
 
         if (! $model instanceof EloquentModel) {
             throw new SymbolNotFound($record->fqn, sprintf('%s is indexed but its source could not be read', $record->fqn));

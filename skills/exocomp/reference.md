@@ -149,7 +149,7 @@ joins. `--format=paths` prints deduplicated file paths, for piping into another 
 | `subclasses` / `implementors` / `traits-users` `<name>` | transitive by default; `--direct` for one level |
 | `overrides <symbol>` | every declaration of one member across the hierarchy, up and down |
 | `references-to <symbol>` | also finds call sites written under another name (a scope, an accessor). `--resolved-only` emits `resolved` alone, the set a rename may rewrite. For a member that overrides or implements another, the answer is that one declaration and a note naming the root; `--family` answers for the whole hierarchy (the root, every override and implementation, and calls through any of their types), which is what a rename has to change together. `--strings` also searches string literals (slower, and every hit is `textual`) |
-| *(Blade)* | `references-to` and `callers-of` also search `resources/views/**/*.blade.php`. `<x-order-badge>` and `<livewire:order-list>` are references to their component classes, by Laravel's naming. The PHP in `{{ }}`, `{!! !!}`, `@php` and directive arguments is searched, with `@inject` and `@foreach` typing their variables. A view's PHP is read by syntax, never compiled, so a hit in one is at most `inferred`, and a note says how many views were searched |
+| *(Blade)* | `references-to` and `callers-of` also search `resources/views/**/*.blade.php`, and every view directory a service provider registers with `loadViewsFrom()`. `<x-order-badge>` and `<livewire:order-list>` are references to their component classes, by Laravel's naming. The PHP in `{{ }}`, `{!! !!}`, `@php` and directive arguments is searched, with `@inject` and `@foreach` typing their variables. A view's PHP is read by syntax, never compiled, so a hit in one is at most `inferred`, and a note says how many views were searched |
 | `callers-of <symbol>` / `calls-from <symbol>` | the call graph, one step, in either direction. A call is addressed as reached through its receiver (`Order::find`, `Order::save`, `TraitHost::greet`); where it runs is shown after an arrow, `→ Builder::find`, and is `lands` in JSON. `callers-of` the landing declaration finds the call too, `reaches` arrives at either name, and `show Order::find` prints the landing declaration |
 | `query <pattern>` | structural search; see below |
 | `check [rules.json]` | saved rules against a baseline; exits `1` on anything new |
@@ -228,8 +228,8 @@ parsed out of ordinary PHP and SQL. The application is never booted, so these wo
 | --- | --- |
 | `model <class>` | table, attributes, attribute defaults, casts, fillable/guarded/hidden, accessors, relations and their target classes, global scopes, traits, and the `@property` block, each fact saying which class it came from. Each annotated property says what backs it. `--only=relation`, `--only=attributes` (defaults), `--only=annotated` and so on |
 | `facade <Facade[::method]>` | what runs, through the accessor and the container, and where the method is declared; a Laravel class alias (`Eventy`) is followed to its facade. An accessor naming an interface (`Gate`) is followed through the binding a provider gives it; with no binding read, the interface method is listed as not resolved and the exit is `3`, as it never runs |
-| `schema [table]` | columns and indexes rebuilt from the squashed dump plus every migration since; omit the table to list them all |
-| `config <key>` | where a dotted key is defined and everywhere it is read. `--defined` skips the corpus scan |
+| `schema [table]` | columns and indexes rebuilt from the squashed dump plus every migration since, in `database/migrations` and in every directory a service provider registers with `loadMigrationsFrom()`; omit the table to list them all |
+| `config <key>` | where a dotted key is defined and everywhere it is read. A package's config file merged with `mergeConfigFrom(path, 'key')` defines the keys under `key`, each saying which provider merged it, and the application's own `config/` file wins where both set a key. `--defined` skips the corpus scan |
 | `bindings [filter]` | container bindings, interface to concrete, contextual ones included |
 | `routes [filter]` | the route table Laravel builds, read from `bootstrap/cache/routes-v7.php` (`php artisan route:cache`) or else `exocomp-routes.json` (`php artisan route:list --json > exocomp-routes.json`), or `--routes <file>`; never by running the app. With neither it is an error that says which command to run; before Laravel 5.8.25, which has no `route:list --json`, it says to write the list by hand. The route files only supply each route's file and line, read through `prefix()`, `name()` and `middleware()` whether they come before or after the verb, and a table older than them says so. `--method=POST`, `--middleware`. `reaches 'route:…'` reads the same table |
 | `dispatches <class>` | where a job or event is dispatched, and what receives it |
@@ -363,7 +363,8 @@ with the reason. It is never a "no".
 
 **A route runs its middleware first.** A walk from `route:…` starts at each middleware's `handle()` as well as
 at the controller. The middleware comes from global middleware, the route's own middleware and its groups,
-resolved through the aliases and groups in `app/Http/Kernel.php` or `bootstrap/app.php`'s `withMiddleware()`:
+resolved through the aliases and groups in `app/Http/Kernel.php` or `bootstrap/app.php`'s `withMiddleware()`,
+and the aliases service providers register with `aliasMiddleware()`:
 
 ```console
 $ exocomp reaches 'route:GET /admin/orders' 'App\Services\AuditLog::record'
@@ -373,7 +374,9 @@ app/Http/Middleware/Authenticate.php:17:9  static call  →  App\Services\AuditL
 ```
 
 The `web` and `api` groups that Laravel applies to `routes/web.php` and `routes/api.php` by convention are
-`inferred`. A starting point that is a method, not a route, runs no middleware.
+`inferred`. A starting point that is a method, not a route, runs no middleware. A middleware name nothing declares is not followed, and a walk that finds no path through it is reported as incomplete (exit 3), not as a proof.
+
+**What service providers register is read from their source.** Providers are found by inheritance from `ServiceProvider` in the indexed source roots, so a package in `packages/` counts when Composer autoloads it, and a dependency's providers only once dependencies are indexed (`--vendor`). `loadMigrationsFrom()` feeds `schema` and `model`, `mergeConfigFrom()` feeds `config`, `loadViewsFrom()` adds view directories that `references-to` and `callers-of` search, and `aliasMiddleware()` (on `$router`, `Route::` or `app('router')`) feeds `reaches`. A path is followed when it can be read off the page: a literal, `__DIR__`, `dirname(__DIR__)`, `base_path('…')` and the like, joined with `.`. A computed path is never guessed: the answer says which call it did not follow.
 
 The destination is a shape, not an address:
 
@@ -491,8 +494,9 @@ a grep and present the result as complete.
   `when()`, `tap()` or a callback stops, and says why. A reference search can rule such a call *out* (see the
   exclusion rule), but never in.
 - **The framework's own middleware**, such as `throttle` or the stock `web` group's classes: the answer
-  names them as not followed. Nor are a controller's own `middleware()` declarations, a `can:` route
+  names them as not followed, and a "no path" through them is incomplete. Nor are a controller's own `middleware()` declarations, a `can:` route
   middleware's policy, a form request's `authorize()`, or a model's `static::created(fn …)` in `booted()`.
+- **A package's class components.** `loadViewComponentsAs()` and `Blade::componentNamespace()` are not read, so `<x-shop-price>` is not tied to the class a package registers it as; the PHP in the package's views is searched all the same.
 - **Calls inside a closure passed as an argument** in `reaches`, `calls-from` and `graph`: a closure's
   parameters are not typed there, so `->each(fn (Song $song) => $song->delete())` stops with the reason.
 - **Dependencies, by default.** An edge *into* `vendor/` is recorded and checked against the destination, so

@@ -67,6 +67,53 @@ final class ConfigReader
     }
 
     /**
+     * A file a service provider merges under a key with `mergeConfigFrom()`. Laravel merges it
+     * one level deep beneath what the application's config already holds, so where the
+     * application sets the same key, the application's value wins, and the entry says so.
+     */
+    public function readMerged(string $absolute, string $path, string $key, string $provider): self
+    {
+        $before = $this->definitions;
+        $array = $this->readFile($absolute, $path, $key);
+        $merged = array_slice($this->definitions, count($before));
+        $this->definitions = $before;
+
+        if ($array instanceof Node\Expr\Array_) {
+            // The key itself is defined by the merge, even when what is under it is a list with
+            // no keys to name, as Bagisto's `menu.admin` is.
+            $this->definitions[] = new ConfigEntry($key, sprintf('array of %d', count($array->items)), $path, $array->getStartLine(), Confidence::Resolved, 'definition', sprintf('merged by %s', $provider));
+        }
+
+        foreach ($merged as $entry) {
+            // The segment directly under the key is what the merge replaces or leaves alone.
+            $top = $key.'.'.explode('.', substr($entry->key, strlen($key) + 1), 2)[0];
+            $wins = array_find($before, static fn (ConfigEntry $existing): bool => $existing->key === $top);
+
+            $this->definitions[] = new ConfigEntry(
+                $entry->key,
+                $entry->value,
+                $entry->path,
+                $entry->line,
+                $entry->confidence,
+                $entry->kind,
+                ($entry->note === null ? '' : $entry->note.'; ')
+                    .sprintf('merged by %s', $provider)
+                    .($wins instanceof ConfigEntry ? sprintf('; %s:%d sets it, and wins', $wins->path, $wins->line) : ''),
+            );
+        }
+
+        return $this;
+    }
+
+    /**
+     * @param  list<string>  $notes
+     */
+    public function addNotes(array $notes): void
+    {
+        $this->notes = [...$this->notes, ...$notes];
+    }
+
+    /**
      * @return list<ConfigEntry>
      */
     public function definitions(): array
@@ -102,14 +149,14 @@ final class ConfigReader
         return $this->notes;
     }
 
-    private function readFile(string $absolute, string $path, string $root): void
+    private function readFile(string $absolute, string $path, string $root): ?Node\Expr\Array_
     {
         try {
             [, $statements] = $this->analyser->analyseWithAst(SourceFile::fromPath($absolute, $path));
         } catch (ParseFailure $failure) {
             $this->notes[] = sprintf('%s:%d could not be parsed: %s', $path, $failure->startLine, $failure->getMessage());
 
-            return;
+            return null;
         }
 
         foreach (new NodeFinder()->findInstanceOf($statements, Node\Stmt\Return_::class) as $return) {
@@ -118,11 +165,13 @@ final class ConfigReader
             if ($array instanceof Node\Expr\Array_) {
                 $this->walk($array, $root, $path);
 
-                return;
+                return $array;
             }
         }
 
         $this->notes[] = sprintf('%s does not return an array this reader could follow, so its keys are missing', $path);
+
+        return null;
     }
 
     /**

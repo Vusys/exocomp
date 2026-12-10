@@ -11,12 +11,11 @@ use Symfony\Component\Console\Input\InputOption;
 use Vusys\Exocomp\Console\CommandContext;
 use Vusys\Exocomp\Console\IndexedFrameworkCommand;
 use Vusys\Exocomp\Framework\Laravel\ConfigEntry;
-use Vusys\Exocomp\Framework\Laravel\ConfigReader;
+use Vusys\Exocomp\Framework\Laravel\ServiceProviders;
 use Vusys\Exocomp\Output\Address;
 use Vusys\Exocomp\Output\Result;
 use Vusys\Exocomp\Output\Row;
 use Vusys\Exocomp\Output\Section;
-use Vusys\Exocomp\Project\ClassSource;
 use Vusys\Exocomp\Project\SymbolNotFound;
 
 /**
@@ -48,24 +47,18 @@ final class ConfigCommand extends IndexedFrameworkCommand
     {
         $notes = [];
 
-        // Called for what it enforces rather than for what it returns: config keys are not
-        // symbols, but --rev still has to be refused here and a cold index still has to say so.
-        $this->graph($input, $context, $notes);
-        $profile = $this->laravel($context);
+        // Called for what it enforces as well as for the graph the providers are found in:
+        // config keys are not symbols, but --rev still has to be refused here and a cold index
+        // still has to say so.
+        $graph = $this->graph($input, $context, $notes);
         $key = trim($this->stringArgument($input, 'key') ?? '');
 
         // The read half is a corpus scan over the files the index knows about, so a file written
         // since the last full pass would simply not be looked at — and its call site would be
-        // missing from an answer that gave no sign anything was skipped.
-        if (! $this->boolOption($input, 'defined') && ! $this->boolOption($input, 'no-sync')) {
-            $context->index()->freshness($this->boolOption($input, 'vendor'))->full();
-        }
-
-        $reader = new ConfigReader(constant: new ClassSource($context->project, $context->index()->graph(validate: false), $context->locator)->constantValue(...));
-        $reader->readDirectory(
-            $profile->configDirectory($context->project),
-            static fn (string $absolute): string => $context->project->displayPath($absolute),
-        );
+        // missing from an answer that gave no sign anything was skipped. The providers that
+        // merge config are found the same way.
+        $providers = $this->providers($input, $context, $graph);
+        $reader = $this->configReader($context, $graph, $providers);
 
         $wantsRead = ! $this->boolOption($input, 'defined');
         $wantsDefined = ! $this->boolOption($input, 'read');
@@ -87,9 +80,10 @@ final class ConfigCommand extends IndexedFrameworkCommand
 
         if ($definitions === [] && $certain === []) {
             throw new SymbolNotFound($key, sprintf(
-                'no config file defines "%s"%s',
+                'no config file defines "%s"%s%s',
                 $key,
                 $wantsRead ? ' and nothing reads it by that name' : '',
+                implode('', array_map(static fn (string $note): string => '; '.$note, $providers->unfollowedNote(ServiceProviders::CONFIG, 'the keys they merge are missing'))),
             ));
         }
 

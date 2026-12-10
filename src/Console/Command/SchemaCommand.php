@@ -8,9 +8,10 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Vusys\Exocomp\Console\CommandContext;
-use Vusys\Exocomp\Console\FrameworkCommand;
+use Vusys\Exocomp\Console\IndexedFrameworkCommand;
 use Vusys\Exocomp\Framework\Laravel\Column;
 use Vusys\Exocomp\Framework\Laravel\SchemaReplay;
+use Vusys\Exocomp\Framework\Laravel\ServiceProviders;
 use Vusys\Exocomp\Framework\Laravel\Table;
 use Vusys\Exocomp\Output\Address;
 use Vusys\Exocomp\Output\Result;
@@ -31,9 +32,12 @@ use Vusys\Exocomp\Symbol\Confidence;
  * never run, or a rollback, or a hand-applied change, are all invisible from the source. Where
  * the reader hit something it could not follow — raw SQL, most often — the table is reported as
  * incomplete rather than quietly short a column.
+ *
+ * The migrations a package's service provider registers with `loadMigrationsFrom()` are part of
+ * the history, so the providers are read from the index, which is why this needs one (#154).
  */
 #[AsCommand(name: 'schema', description: 'Reconstruct a table\'s columns and indexes from the migration history')]
-final class SchemaCommand extends FrameworkCommand
+final class SchemaCommand extends IndexedFrameworkCommand
 {
     protected function configure(): void
     {
@@ -46,16 +50,38 @@ final class SchemaCommand extends FrameworkCommand
     {
         $this->refuseRevision($context, 'it replays the migration directory as it stands');
 
-        $schema = $this->laravel($context)->schema($context->project);
+        $notes = [];
+        $providers = $this->providers($input, $context, $this->graph($input, $context, $notes));
+        $schema = $this->laravel($context)->schema($context->project, $providers);
+        $schema->addNotes($notes);
         $name = $this->stringArgument($input, 'table');
 
         return $name === null
-            ? $this->listTables($schema, $context)
-            : $this->describe($schema, $name, $context);
+            ? $this->listTables($schema, $context, $providers)
+            : $this->describe($schema, $name, $context, $providers);
     }
 
-    private function describe(SchemaReplay $schema, string $name, CommandContext $context): Result
+    /**
+     * `database/migrations`, and the paths providers add, for an answer that found nothing,
+     * with any `loadMigrationsFrom()` that could not be followed.
+     *
+     * @return array{string, string}
+     */
+    private function read(ServiceProviders $providers, string $conjunction): array
     {
+        $registered = count($providers->followed(ServiceProviders::MIGRATIONS));
+
+        return [
+            $registered === 0
+                ? 'database/migrations'
+                : sprintf('database/migrations %s the %s service providers register', $conjunction, $registered === 1 ? 'path' : $registered.' paths'),
+            implode('', array_map(static fn (string $note): string => '; '.$note, $providers->unfollowedNote(ServiceProviders::MIGRATIONS, 'the migrations they load are missing'))),
+        ];
+    }
+
+    private function describe(SchemaReplay $schema, string $name, CommandContext $context, ServiceProviders $providers): Result
+    {
+        [$read, $unfollowed] = $this->read($providers, 'or');
         $table = $schema->table($name);
 
         if (! $table instanceof Table && $schema->history($name) !== null) {
@@ -64,11 +90,12 @@ final class SchemaCommand extends FrameworkCommand
 
         if (! $table instanceof Table) {
             throw new SymbolNotFound($name, sprintf(
-                'no migration in %s creates a table called "%s" — %d migrations were read%s',
-                'database/migrations',
+                'no migration in %s creates a table called "%s" — %d migrations were read%s%s',
+                $read,
                 $name,
                 $schema->migrationsRead(),
                 $schema->dumps() === [] ? ' and there is no squashed schema dump' : ', on top of '.implode(', ', $schema->dumps()),
+                $unfollowed,
             ));
         }
 
@@ -128,8 +155,9 @@ final class SchemaCommand extends FrameworkCommand
         );
     }
 
-    private function listTables(SchemaReplay $schema, CommandContext $context): Result
+    private function listTables(SchemaReplay $schema, CommandContext $context, ServiceProviders $providers): Result
     {
+        [$read, $unfollowed] = $this->read($providers, 'and');
         $tables = $schema->tables();
         $width = Address::width(array_map(
             static fn (Table $table): string => Address::of($table->createdIn ?? 'database/migrations', $table->createdAtLine === 0 ? null : $table->createdAtLine),
@@ -138,8 +166,10 @@ final class SchemaCommand extends FrameworkCommand
 
         if ($tables === []) {
             throw new SymbolNotFound('schema', sprintf(
-                'no tables could be reconstructed — %d migrations were read from database/migrations',
+                'no tables could be reconstructed — %d migrations were read from %s%s',
                 $schema->migrationsRead(),
+                $read,
+                $unfollowed,
             ));
         }
 
