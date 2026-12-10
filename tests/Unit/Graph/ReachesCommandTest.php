@@ -73,6 +73,37 @@ final class ReachesCommandTest extends TestCase
         $this->assertStringContainsString('POST /orders (App\Http\Controllers\OrderController::store) reaches', $run->output);
     }
 
+    public function test_a_start_that_is_the_destination_is_found_in_no_steps(): void
+    {
+        // #158: "is itself …" exited 1, and --json said found:false.
+        $run = Cli::inLaravel(['reaches', 'App\Models\Order::save', 'App\Models\Order::save']);
+
+        $this->assertSame(0, $run->exitCode);
+        $this->assertStringContainsString('App\Models\Order::save is itself App\Models\Order::save; no walk was needed', $run->output);
+
+        $json = Cli::inLaravel(['reaches', 'App\Models\Order::save', 'App\Models\Order::save', '--json']);
+        $records = $this->records($json->output);
+
+        $this->assertSame(0, $json->exitCode);
+        $this->assertSame([], array_filter($records, static fn (array $record): bool => array_key_exists('found', $record)));
+        $reached = $this->recordWhere($records, 'kind', 'reached');
+        $this->assertSame('App\Models\Order::save', $reached['fqn']);
+        $this->assertSame(0, $reached['steps']);
+        $this->assertSame('App\Models\Order::save  is the destination', $reached['text']);
+    }
+
+    public function test_a_route_answered_by_the_destination_is_found_in_no_steps(): void
+    {
+        $run = Cli::inLaravel(['reaches', 'route:POST /orders', 'App\Http\Controllers\OrderController', '--json']);
+        $reached = $this->recordWhere($this->records($run->output), 'kind', 'reached');
+
+        $this->assertSame(0, $run->exitCode);
+        $this->assertSame('routes/web.php', $reached['file']);
+        $this->assertSame(18, $reached['line']);
+        $this->assertSame('App\Http\Controllers\OrderController::store', $reached['fqn']);
+        $this->assertSame(0, $reached['steps']);
+    }
+
     public function test_a_symbol_start_is_not_annotated_with_itself(): void
     {
         $output = Cli::inLaravel(['reaches', 'App\Services\OrderService::place', 'App\Models\Order::save'])->output;

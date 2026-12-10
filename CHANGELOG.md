@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows
 - **`facade` exits 3 when it could not say what runs** (#137). A method it could not place, because the concrete class is unknown or does not declare it (a manager that forwards through `__call`), printed "method (0)" and exited 0, as did a facade whose concrete class is unknown. The text is unchanged; `--json` now leads with `"found":false,"complete":false`.
 - `facade 'X::method' --json` gives the concrete class's file in the `file` field of a method it could not place, rather than the class name (#144).
 - **`model` derives a custom pivot model's table the way `Pivot` does** (#173). A model extending `Pivot` (or using `AsPivot`) with no `$table` uses the singular snake-case class name, so `CompanyUser` is `company_user`, not `company_users`. The table is then checked against the migrations under that name, and the note says it was derived as a pivot.
+- **`reaches` from the destination itself exits 0** (#158). Asked whether a method reaches itself, or whether a route answered by the destination reaches it, `reaches` said "is itself …; no walk was needed" but exited 1, and `--json` said `"found":false,"complete":true`, while a `route:*` sweep counted the same route as reached. It is now found, and `--json` gives the sweep's record for it: `"kind":"reached","steps":0`.
 
 ## [0.10.2] - 2026-11-27
 
