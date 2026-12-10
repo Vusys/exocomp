@@ -39,7 +39,7 @@ use Vusys\Exocomp\Console\Command\TraitsUsersCommand;
 
 final class Application extends SymfonyApplication
 {
-    public const string VERSION = '0.10.2';
+    public const string VERSION = '0.10.3';
 
     public function __construct()
     {
