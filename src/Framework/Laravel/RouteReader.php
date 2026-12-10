@@ -56,6 +56,13 @@ final class RouteReader
         'update' => ['PUT|PATCH', ''],
     ];
 
+    /**
+     * The calls that register a route, as against the attributes chained around them.
+     *
+     * @var list<string>
+     */
+    private const array REGISTERS = [...self::VERBS, 'match', 'resource', 'apiresource', 'resources', 'apiresources', 'singleton', 'apisingleton', 'view', 'redirect', 'permanentredirect'];
+
     /** What `Route::any()` answers to, as `route:list` shows it. */
     private const string ANY = 'GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS';
 
@@ -187,23 +194,25 @@ final class RouteReader
     {
         $links = $this->chain($expression);
 
-        if ($links === []) {
-            return;
-        }
+        foreach ($links as $index => $link) {
+            if (strtolower($link['name']) === 'group') {
+                $this->group($links, $index, $context, $path);
 
-        [$base, $modifiers] = [$links[0], array_slice($links, 1)];
-        $method = strtolower($base['name']);
-        $all = [$base, ...$modifiers];
-
-        foreach ($all as $index => $link) {
-            if (strtolower($link['name']) !== 'group') {
-                continue;
+                return;
             }
+        }
 
-            $this->group($all, $index, $context, $path);
+        // `Route::middleware('auth')->get(…)`: what the registrar is given before the verb is a
+        // group of one route, so the verb need not come first (#163).
+        $at = array_find_key($links, fn ($link): bool => in_array(strtolower($link['name']), self::REGISTERS, true));
 
+        if ($at === null) {
             return;
         }
+
+        $context = $this->attributes(array_slice($links, 0, $at), $context);
+        [$base, $modifiers] = [$links[$at], array_slice($links, $at + 1)];
+        $method = strtolower($base['name']);
 
         $name = $this->modifierString($modifiers, 'name') ?? '';
         $middleware = $this->modifierList($modifiers, 'middleware');
@@ -260,37 +269,60 @@ final class RouteReader
         $name = '';
         $namespace = '';
         $middleware = [];
-        $controller = null;
         $body = null;
 
-        foreach ($links as $index => $link) {
-            $method = strtolower($link['name']);
-
-            if ($index === $groupIndex) {
-                foreach ($link['args'] as $argument) {
-                    if ($argument->value instanceof Expr\Closure || $argument->value instanceof Expr\ArrowFunction) {
-                        $body = $argument->value;
-
-                        continue;
-                    }
-
-                    // `Route::group(['prefix' => 'api', 'as' => 'api.'], …)` — the array form.
-                    foreach (LiteralValue::pairs($argument->value) as $pair) {
-                        match ($pair['key']) {
-                            'prefix' => $prefix = (string) $pair['value'],
-                            'as' => $name = (string) $pair['value'],
-                            'namespace' => $namespace = (string) $pair['value'],
-                            default => null,
-                        };
-                    }
-
-                    $middleware = [...$middleware, ...$this->optionList($argument->value, 'middleware')];
-                }
+        foreach ($links[$groupIndex]['args'] as $argument) {
+            if ($argument->value instanceof Expr\Closure || $argument->value instanceof Expr\ArrowFunction) {
+                $body = $argument->value;
 
                 continue;
             }
 
-            match ($method) {
+            // `Route::group(['prefix' => 'api', 'as' => 'api.'], …)` — the array form.
+            foreach (LiteralValue::pairs($argument->value) as $pair) {
+                match ($pair['key']) {
+                    'prefix' => $prefix = (string) $pair['value'],
+                    'as' => $name = (string) $pair['value'],
+                    'namespace' => $namespace = (string) $pair['value'],
+                    default => null,
+                };
+            }
+
+            $middleware = [...$middleware, ...$this->optionList($argument->value, 'middleware')];
+        }
+
+        if ($body === null) {
+            return;
+        }
+
+        $attributes = array_values(array_filter($links, static fn (int $index): bool => $index !== $groupIndex, ARRAY_FILTER_USE_KEY));
+        $inner = $this->attributes($attributes, $context)->with($prefix, $name, $middleware, null, $namespace);
+
+        foreach ($body->getStmts() as $statement) {
+            $this->walk([$statement], $inner, $path);
+        }
+    }
+
+    /**
+     * What `prefix()`, `name()`, `middleware()`, `controller()` and `namespace()` give the
+     * routes they are chained onto, whether a group or the one route after them.
+     *
+     * @param  list<array{name: string, args: array<int, Node\Arg>, line: int}>  $links
+     */
+    private function attributes(array $links, RouteContext $context): RouteContext
+    {
+        if ($links === []) {
+            return $context;
+        }
+
+        $prefix = '';
+        $name = '';
+        $namespace = '';
+        $middleware = [];
+        $controller = null;
+
+        foreach ($links as $link) {
+            match (strtolower($link['name'])) {
                 'prefix' => $prefix = $this->firstString($link['args']) ?? $prefix,
                 'name', 'as' => $name = $this->firstString($link['args']) ?? $name,
                 'controller' => $controller = $this->firstClass($link['args']),
@@ -300,15 +332,7 @@ final class RouteReader
             };
         }
 
-        if ($body === null) {
-            return;
-        }
-
-        $inner = $context->with($prefix, $name, $middleware, $controller, $namespace);
-
-        foreach ($body->getStmts() as $statement) {
-            $this->walk([$statement], $inner, $path);
-        }
+        return $context->with($prefix, $name, $middleware, $controller, $namespace);
     }
 
     /**

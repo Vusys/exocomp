@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A route written with an attribute before the verb is placed** (#163). `Route::middleware('auth')->get('/sync', …)`, and the same with `prefix()`, `name()`, `domain()` or `controller()` first, was shown at the route table, line 0, where the route written verb-first on the line above was placed at its line. What comes before the verb is now read as a group of that one route, so its prefix and name are part of the URI and name it is matched by: `Route::prefix('admin')->get('/edit', …)` is `/admin/edit` at `routes/web.php:9`.
+
 ## [0.11.0] - 2026-12-10
 
 ### Fixed
