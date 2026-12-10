@@ -16,6 +16,7 @@ use Vusys\Exocomp\Framework\Laravel\RouteDefinition;
 use Vusys\Exocomp\Framework\Laravel\RouteNamespace;
 use Vusys\Exocomp\Framework\Laravel\RouteReader;
 use Vusys\Exocomp\Framework\Laravel\RouteTable;
+use Vusys\Exocomp\Framework\Laravel\ServiceProviders;
 use Vusys\Exocomp\Graph\Edge;
 use Vusys\Exocomp\Graph\Reachability;
 use Vusys\Exocomp\Graph\Start;
@@ -146,7 +147,7 @@ final class ReachesCommand extends GraphCommand
             return new Result(
                 header: $this->arrival($start, $target, $reach),
                 sections: [new Section('', array_map(fn (Edge $edge): Row => $this->step($edge, $width), $reach->path))],
-                notes: [...$notes, ...$this->coverage($reach), ...$this->walkNotes($walk), ...$context->notes()],
+                notes: [...$notes, ...$this->coverage($reach, $start), ...$this->walkNotes($walk), ...$context->notes()],
                 found: true,
                 // A path of no steps has no step records, so `--json` gets the sweep's verdict.
                 objects: $reach->path === [] ? [array_replace($verdict, ['text' => ltrim((string) $verdict['text'])])] : [],
@@ -159,9 +160,9 @@ final class ReachesCommand extends GraphCommand
             header: $this->absence($start, $target, $reach),
             unresolvedTitle: 'not followed',
             unresolved: $shown,
-            notes: [...$notes, ...$hidden, ...$this->coverage($reach), ...$this->walkNotes($walk), ...$context->notes()],
+            notes: [...$notes, ...$hidden, ...$this->coverage($reach, $start), ...$this->walkNotes($walk), ...$context->notes()],
             found: false,
-            complete: $reach->stops === [] && ! $reach->exhausted,
+            complete: $reach->stops === [] && ! $reach->exhausted && $start->unfollowed === [],
         );
     }
 
@@ -185,7 +186,7 @@ final class ReachesCommand extends GraphCommand
         foreach ($starts as $start) {
             $reach = $walk->reach($start->node, $target, $start->before);
             $reached += $reach->found ? 1 : 0;
-            $complete = $complete && ($reach->found || ($reach->stops === [] && ! $reach->exhausted));
+            $complete = $complete && ($reach->found || ($reach->stops === [] && ! $reach->exhausted && $start->unfollowed === []));
             $rows[] = $this->verdict($start, $reach, $addressWidth, $labelWidth);
         }
 
@@ -325,7 +326,7 @@ final class ReachesCommand extends GraphCommand
     /**
      * @return list<string>
      */
-    private function coverage(Reachability $reach): array
+    private function coverage(Reachability $reach, Start $start): array
     {
         $notes = [];
         $dependencies = count($reach->stopsOfKind(Stop::DEPENDENCY));
@@ -344,7 +345,13 @@ final class ReachesCommand extends GraphCommand
         // was skipped. It is still a statement about the edges this tool models — a call
         // through `__call`, a string callable or a route macro is not one of them — but within
         // those, the search finished rather than gave up.
-        if (! $reach->found && ! $reach->exhausted && $reach->stops === []) {
+        // A middleware the route names and no declaration explains is an edge not followed, so
+        // the strongest negative is not available (#159).
+        if (! $reach->found && $start->unfollowed !== []) {
+            $notes[] = sprintf('the route\'s middleware %s not followed, so this is not a proof that there is no path', implode(', ', $start->unfollowed).(count($start->unfollowed) === 1 ? ' was' : ' were'));
+        }
+
+        if (! $reach->found && ! $reach->exhausted && $reach->stops === [] && $start->unfollowed === []) {
             $notes[] = 'the walk ran out of graph rather than out of budget, and every edge it met was followed — so within the edges this tool models, there is no path';
         }
 
@@ -410,8 +417,9 @@ final class ReachesCommand extends GraphCommand
 
         $starts = [];
         $closures = 0;
-        $middleware = MiddlewareReader::forProject($context->project);
         $classes = new ClassSource($context->project, $graph, $context->locator);
+        $providers = ServiceProviders::read($graph, $classes, $context->project);
+        $middleware = MiddlewareReader::forProject($context->project)->withProviders($providers);
         $undeclared = [];
 
         foreach ($reader->routes() as $route) {
@@ -435,12 +443,14 @@ final class ReachesCommand extends GraphCommand
                 path: $route->path,
                 line: $route->line,
                 before: $this->middlewareEdges($node, $route, $runs, $classes, $middleware->source()),
+                unfollowed: $unresolved,
             );
         }
 
         if ($undeclared !== []) {
             $names = array_values(array_unique($undeclared));
             $notes[] = sprintf('middleware the application does not declare (%s) was not followed; the framework\'s own aliases and groups are not read', implode(', ', $names));
+            $notes = [...$notes, ...$providers->unfollowedNote(ServiceProviders::MIDDLEWARE, 'the aliases they register are not known')];
         }
 
         if ($starts === []) {

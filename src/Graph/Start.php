@@ -18,6 +18,8 @@ final readonly class Start
     /**
      * @param  list<Edge>  $before  what runs before the node and is walked as though it called
      *                              it: a route's middleware
+     * @param  list<string>  $unfollowed  middleware the route runs that could not be placed, so
+     *                                    a walk that finds nothing has not seen everything
      */
     public function __construct(
         public string $node,
@@ -25,5 +27,6 @@ final readonly class Start
         public string $path,
         public int $line,
         public array $before = [],
+        public array $unfollowed = [],
     ) {}
 }

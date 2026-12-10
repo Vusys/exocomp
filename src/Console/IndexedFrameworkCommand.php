@@ -8,6 +8,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Vusys\Exocomp\Framework\Laravel\ConfigEntry;
 use Vusys\Exocomp\Framework\Laravel\ConfigReader;
 use Vusys\Exocomp\Framework\Laravel\ContainerReader;
+use Vusys\Exocomp\Framework\Laravel\ServiceProviders;
 use Vusys\Exocomp\Index\SymbolGraph;
 use Vusys\Exocomp\Index\SymbolRecord;
 use Vusys\Exocomp\Project\ClassSource;
@@ -64,17 +65,10 @@ abstract class IndexedFrameworkCommand extends IndexedCommand
      */
     protected function container(InputInterface $input, CommandContext $context, SymbolGraph $graph): ContainerReader
     {
-        if (! $this->boolOption($input, 'no-sync')) {
-            $context->index()->freshness($this->boolOption($input, 'vendor'))->full();
-        }
+        $this->synchronise($input, $context);
 
-        $profile = $this->laravel($context);
         $source = new ClassSource($context->project, $graph, $context->locator);
-        $config = new ConfigReader(constant: $source->constantValue(...));
-        $config->readDirectory(
-            $profile->configDirectory($context->project),
-            static fn (string $absolute): string => $context->project->displayPath($absolute),
-        );
+        $config = $this->configReader($context, $graph);
 
         $reader = new ContainerReader($graph, $source)->read(
             /** @return list<ConfigEntry> */
@@ -83,5 +77,50 @@ abstract class IndexedFrameworkCommand extends IndexedCommand
         $reader->addNotes($config->notes());
 
         return $reader;
+    }
+
+    /**
+     * What the service providers register — migration, view and route directories, merged
+     * config, middleware aliases — read after a full synchronisation, for the reason
+     * {@see self::container()} gives.
+     */
+    protected function providers(InputInterface $input, CommandContext $context, SymbolGraph $graph): ServiceProviders
+    {
+        $this->synchronise($input, $context);
+
+        return ServiceProviders::read($graph, new ClassSource($context->project, $graph, $context->locator), $context->project);
+    }
+
+    /**
+     * The config the application defines: its `config` directory, then each file a provider
+     * merges with `mergeConfigFrom()`, beneath what the application's own file sets.
+     */
+    protected function configReader(CommandContext $context, SymbolGraph $graph, ?ServiceProviders $providers = null): ConfigReader
+    {
+        $source = new ClassSource($context->project, $graph, $context->locator);
+        $display = static fn (string $absolute): string => $context->project->displayPath($absolute);
+        $config = new ConfigReader(constant: $source->constantValue(...));
+        $config->readDirectory($this->laravel($context)->configDirectory($context->project), $display);
+
+        $providers ??= ServiceProviders::read($graph, $source, $context->project);
+
+        foreach ($providers->followed(ServiceProviders::CONFIG) as $merged) {
+            if (! is_file((string) $merged->target)) {
+                continue;
+            }
+
+            $config->readMerged((string) $merged->target, $display((string) $merged->target), (string) $merged->key, $merged->provider);
+        }
+
+        $config->addNotes($providers->unfollowedNote(ServiceProviders::CONFIG, 'the keys they merge are missing'));
+
+        return $config;
+    }
+
+    private function synchronise(InputInterface $input, CommandContext $context): void
+    {
+        if (! $this->boolOption($input, 'no-sync')) {
+            $context->index()->freshness($this->boolOption($input, 'vendor'))->full();
+        }
     }
 }

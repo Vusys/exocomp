@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **What a package's service provider registers is part of the application** (#154, #155, #162, #159). Bagisto keeps its migrations, config, views and middleware in `packages/Webkul/*/src` and hands each to the framework from a provider, so exocomp answered about the nine framework tables in `database/migrations` and nothing else. Providers are now read for what they register, found as `bindings` finds them (by inheritance from `ServiceProvider` in the indexed source roots, so a `packages/` provider counts when Composer autoloads it, and a dependency's only with `--vendor`). A path is followed when it is a literal, `__DIR__`, `dirname(__DIR__)` or a `base_path()`-style helper, joined with `.`; a computed one is not guessed, and the answer that needed it names the call it did not follow.
+  - `schema` and `model` replay the migrations `loadMigrationsFrom()` registers, in name order across every directory as the migrator does (#154). In Bagisto, `schema` lists 151 tables where it listed 11, `schema products` gives its columns where it said no migration creates it, and `model 'Webkul\Product\Models\Product'` says the migrations create `products`. `schema` now uses the index, to find the providers.
+  - `config` reads the file `mergeConfigFrom(path, 'key')` merges as the keys under `key`, each noted as merged by its provider, and says where the application's own `config/` file sets the same key and wins (#155). `config omnibus --defined` gives 14 definitions where it said no config file defines it; `config menu.admin` finds the merged list. `publishes()` is not config and is not read.
+  - `references-to` and `callers-of` search the view directories `loadViewsFrom()` registers as well as `resources/views` (#162). In Bagisto, 572 views are searched where none were, and `references-to 'Webkul\Product\Helpers\ProductType::hasVariants'` finds the call in the Shop package's `configurable.blade.php`.
+  - `reaches 'route:…'` follows a middleware alias a provider registers with `aliasMiddleware()`, through `$router`, `Route::` or `app('router')` (#159). In Bagisto, `GET /admin/catalog/sync` reaches `Webkul\User\Http\Middleware\Bouncer::handle` through `admin`, where it said `admin` was undeclared.
+- **`reaches` no longer calls a walk complete when a route's middleware was not followed** (#159). A middleware name nothing declares, the framework's `throttle` included, is an edge the walk did not take, so "no path" through it now exits 3 with `"complete":false`, rather than exit 1 with a note that every edge was followed.
+
 ## [0.11.0] - 2026-12-10
 
 ### Fixed

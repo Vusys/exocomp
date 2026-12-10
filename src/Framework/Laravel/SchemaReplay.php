@@ -152,14 +152,34 @@ final class SchemaReplay
     /**
      * @param  string  $directory  absolute path to the migrations directory
      * @param  callable(string): string  $displayPath
+     * @param  list<string>  $registered  absolute paths, directories or files, that service
+     *                                    providers add with `loadMigrationsFrom()`
      */
-    public function replay(string $directory, callable $displayPath): self
+    public function replay(string $directory, callable $displayPath, array $registered = []): self
     {
-        foreach ($this->migrationFiles($directory) as $absolute) {
+        $files = $this->migrationFiles($directory);
+
+        foreach ($registered as $path) {
+            $files = [...$files, ...(is_dir($path) ? glob(rtrim($path, '/').'/*_*.php') ?: [] : array_filter([$path], is_file(...)))];
+        }
+
+        // The migrator runs every path's migrations together, in the order of their names.
+        $files = array_values(array_unique($files));
+        usort($files, static fn (string $a, string $b): int => [basename($a), $a] <=> [basename($b), $b]);
+
+        foreach ($files as $absolute) {
             $this->readMigration($absolute, $displayPath($absolute));
         }
 
         return $this;
+    }
+
+    /**
+     * @param  list<string>  $notes
+     */
+    public function addNotes(array $notes): void
+    {
+        $this->notes = [...$this->notes, ...$notes];
     }
 
     /**
@@ -229,9 +249,7 @@ final class SchemaReplay
         }
 
         // Filename order is migration order — that is the framework's own rule, and it is why
-        // the timestamps are in the names at all.
-        sort($found);
-
+        // the timestamps are in the names at all. The caller sorts, across every directory.
         return $found;
     }
 
