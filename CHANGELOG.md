@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A `namespace` declaration is not a reference to the class of the same name** (#140). `references-to 'App\Livewire\Server\Proxy'` listed `namespace App\Livewire\Server\Proxy;` in each of the seven sub-components beside it as `resolved`, the set a rename may rewrite.
+
 ## [0.10.2] - 2026-11-27
 
 ### Fixed

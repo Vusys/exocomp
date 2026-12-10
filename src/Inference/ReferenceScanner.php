@@ -36,6 +36,8 @@ final class ReferenceScanner extends NodeVisitorAbstract
 
     private string $namespace = '';
 
+    private ?Node\Name $namespaceName = null;
+
     /** @var list<string> */
     private array $classes = [];
 
@@ -197,7 +199,13 @@ final class ReferenceScanner extends NodeVisitorAbstract
             return true;
         }
 
-        if ($node instanceof Node\Name && strcasecmp(Analyser::resolvedName($node), $this->target->owner) === 0) {
+        // `namespace App\Server\Proxy;` declares a namespace; it does not mention the class
+        // `App\Server\Proxy` beside it, and renaming that class must not rewrite it.
+        if ($node instanceof Node\Stmt\Namespace_) {
+            $this->namespaceName = $node->name;
+        }
+
+        if ($node instanceof Node\Name && $node !== $this->namespaceName && strcasecmp(Analyser::resolvedName($node), $this->target->owner) === 0) {
             $this->record($node, 'name', Confidence::Resolved, 'resolved name');
         }
 
