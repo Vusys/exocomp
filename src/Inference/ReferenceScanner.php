@@ -375,9 +375,10 @@ final class ReferenceScanner extends NodeVisitorAbstract
             return;
         }
 
+        // At the method's name, as a call is (#130), with the whole pair as its snippet.
         $this->record($array, 'callable', $this->targetDeclared ? $this->weaker($relation['confidence'], Confidence::Inferred) : Confidence::Textual, $this->targetDeclared
             ? $relation['reason'].', named as a callable'
-            : $this->undeclared);
+            : $this->undeclared, $method->value);
     }
 
     /**
@@ -604,13 +605,16 @@ final class ReferenceScanner extends NodeVisitorAbstract
             : strcasecmp($text, $member) === 0;
     }
 
-    private function record(Node $node, string $kind, Confidence $confidence, string $reason): void
+    /**
+     * @param  Node|null  $at  where the reference is, when that is not where its snippet starts
+     */
+    private function record(Node $node, string $kind, Confidence $confidence, string $reason, ?Node $at = null): void
     {
         $start = $node->getStartFilePos();
         $end = $node->getEndFilePos();
         $source = $start < 0 || $end < $start ? '' : $this->analysis->file->slice($start, $end);
         $flat = trim((string) preg_replace('/\s+/', ' ', $source));
-        $site = Analyser::site($node);
+        $site = $at ?? Analyser::site($node);
         $position = $site->getStartFilePos();
 
         $this->references[] = new Reference(

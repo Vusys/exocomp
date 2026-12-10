@@ -131,6 +131,19 @@ final class CallableReferencesTest extends TestCase
         $this->assertSame([['routes/web.php', 5, 'callable', 'inferred']], $this->sites($callers));
     }
 
+    public function test_a_callable_spread_over_lines_is_placed_at_the_method_name(): void
+    {
+        // Like a call in a chain (#130), the pair is placed at the name it names, not where the array opens.
+        $this->project->write('routes/api.php', "<?php\nuse App\\Http\\Controllers\\ProductController;\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::get('/sync', [\n    ProductController::class,\n    'sync',\n]);\n");
+
+        $records = array_values(array_filter(
+            array_map(static fn (string $line): mixed => json_decode($line, true), $this->exocomp(['references-to', 'App\Http\Controllers\ProductController::sync', '--json'])->lines()),
+            static fn (mixed $record): bool => is_array($record) && ($record['file'] ?? null) === 'routes/api.php',
+        ));
+
+        $this->assertSame([[7, 5]], array_map(static fn (array $record): array => [$record['line'], $record['col']], $records));
+    }
+
     /**
      * @param  list<string>  $arguments
      */
