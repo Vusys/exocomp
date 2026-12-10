@@ -189,7 +189,7 @@ final class ReachesCommandTest extends TestCase
 
         $this->assertSame('app/Services/ReportDispatcher.php', $stop['file']);
         $this->assertSame(48, $stop['line']);
-        $this->assertSame(35, $stop['col']);
+        $this->assertSame(45, $stop['col']);
         $this->assertSame('App\Services\ReportDispatcher::queue', $stop['from']);
         $this->assertSame('receiver type unknown', $stop['reason']);
         $this->assertTrue($stop['unresolved']);

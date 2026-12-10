@@ -135,7 +135,7 @@ final class WalkTest extends TestCase
 
             $this->assertSame('app/Http/Controllers/OrderController.php', $edge->path);
             $this->assertSame(21, $edge->line);
-            $this->assertSame(16, $edge->column);
+            $this->assertSame(31, $edge->column);
             $this->assertSame('App\Http\Controllers\OrderController::index', $edge->from);
         }
     }

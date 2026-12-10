@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Vusys\Exocomp\Query;
 
 use PhpParser\Node;
+use Vusys\Exocomp\Analysis\Analyser;
 use Vusys\Exocomp\Index\SymbolGraph;
 use Vusys\Exocomp\Inference\ResolvedType;
 use Vusys\Exocomp\Source\SourceFile;
@@ -34,12 +35,12 @@ final readonly class QueryMatch
 
     public function line(): int
     {
-        return $this->node->getStartLine();
+        return Analyser::site($this->node)->getStartLine();
     }
 
     public function column(): int
     {
-        $start = $this->node->getStartFilePos();
+        $start = Analyser::site($this->node)->getStartFilePos();
 
         return $start < 0 ? 1 : $this->file->columnAt($start);
     }

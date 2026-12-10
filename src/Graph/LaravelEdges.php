@@ -154,7 +154,7 @@ final class LaravelEdges
             }
 
             $called[$id] = true;
-            $edges[] = $this->resolution($from, $body, $resolutions[$id], $call->name->toString(), $call->getStartLine(), $call->getStartFilePos());
+            $edges[] = $this->resolution($from, $body, $resolutions[$id], $call->name->toString(), $call->name->getStartLine(), $call->name->getStartFilePos());
         }
 
         foreach ($resolutions as $id => $abstract) {
@@ -697,7 +697,7 @@ final class LaravelEdges
             $class = $this->firstClassArgument($call);
 
             if ($class !== null) {
-                $found[spl_object_id($call)] = [$class, $call->getStartLine(), $call->getStartFilePos()];
+                $found[spl_object_id($call)] = [$class, $call->name->getStartLine(), $call->name->getStartFilePos()];
             }
         }
 

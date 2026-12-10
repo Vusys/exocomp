@@ -5,7 +5,7 @@ The declarations that name a member — and the fact that nothing declares it
 2 callers of Fixtures\TierA\Support\Repository::findByUuid
 
 ── 2 unresolved ──
-src/TierB/CallSites.php:36:46  Fixtures\TierB\CallSites::lookups     no declaration of this name
-src/TierB/CallSites.php:44:16  Fixtures\TierB\CallSites::oldLookup   no declaration of this name
+src/TierB/CallSites.php:36:65  Fixtures\TierB\CallSites::lookups     no declaration of this name
+src/TierB/CallSites.php:44:35  Fixtures\TierB\CallSites::oldLookup   no declaration of this name
 note: Fixtures\TierA\Support\Repository declares no findByUuid, and its ancestry is readable to the end — so every match is a name, not a reference to a declaration
 note: 1 file could not be parsed and is not in the index (see: exocomp index --status)

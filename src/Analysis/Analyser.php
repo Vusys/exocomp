@@ -165,6 +165,28 @@ final readonly class Analyser
         return $call->isFirstClassCallable() ? [] : array_values($call->getArgs());
     }
 
+    /**
+     * The node a call or member access is located at: its member's name. A chain is one
+     * expression starting where its first call does, so placing each call at the expression's
+     * start put every call in `Notice::make()->title()->send()` at `Notice`, lines away from
+     * the name a reader is looking for (#130). Anything else is located where it starts.
+     */
+    public static function site(Node $node): Node
+    {
+        $name = match (true) {
+            $node instanceof Node\Expr\MethodCall,
+            $node instanceof Node\Expr\NullsafeMethodCall,
+            $node instanceof Node\Expr\StaticCall,
+            $node instanceof Node\Expr\PropertyFetch,
+            $node instanceof Node\Expr\NullsafePropertyFetch,
+            $node instanceof Node\Expr\StaticPropertyFetch,
+            $node instanceof Node\Expr\ClassConstFetch => $node->name,
+            default => null,
+        };
+
+        return $name instanceof Node && $name->getStartFilePos() >= 0 ? $name : $node;
+    }
+
     public static function resolvedName(Node\Name $name): string
     {
         $resolved = $name->getAttribute('resolvedName');
