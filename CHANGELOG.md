@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`model` lists the `datetime` cast that `SoftDeletes` adds** (#133). The trait casts the deleted-at column when the model does not, so `deleted_at` (or the column `DELETED_AT` names) is now listed under casts, noted as added by the trait. A cast the model declares for that column still wins.
+
 ## [0.10.2] - 2026-11-27
 
 ### Fixed
