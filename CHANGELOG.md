@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`routes` and `reaches 'route:…'` give advice the project's Laravel can follow** (#168). With no route table they said to run `route:list --json` or `route:cache` into `routes-v7.php`, neither of which exists before Laravel 7. Laravel 6 (and 5.8.25 on) is told to run `route:list --json` only, as the older route cache holds serialised objects exocomp does not read; an older version is told to write the list by hand in that shape, or pass `--routes`.
+
 ## [0.10.2] - 2026-11-27
 
 ### Fixed

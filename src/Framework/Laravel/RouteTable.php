@@ -68,17 +68,39 @@ final class RouteTable
         $table = match (true) {
             $given === null && is_file($cache) => self::fromCache($project, $cache),
             is_file($listing) => self::fromListing($project, $listing),
-            default => throw new RuntimeException(sprintf(
-                'routes are read from the table Laravel builds, and there is none: run `php artisan route:list --json > %s` (or `php artisan route:cache`, which writes %s) and ask again',
-                self::LISTING,
-                self::CACHE,
-            )),
+            default => throw new RuntimeException(self::noTable(new LaravelProfile()->detect($project)?->version)),
         };
 
         $table->placeIn($declared);
         $table->checkAge($project, $routesDirectory);
 
         return $table;
+    }
+
+    /**
+     * What to run to get a table, which depends on the version: `route:list --json` arrived in
+     * Laravel 5.8.25 and `routes-v7.php` in 7. The cache before that, `routes.php`, holds
+     * serialised route objects, which are not read.
+     */
+    private static function noTable(?string $version): string
+    {
+        $none = 'routes are read from the table Laravel builds, and there is none';
+        $run = sprintf('run `php artisan route:list --json > %s`', self::LISTING);
+
+        if ($version === null || preg_match('/^(\d+)(?:\.(\d+))?(?:\.(\d+))?/', $version, $parts) !== 1 || (int) $parts[1] >= 7) {
+            return sprintf('%s: %s (or `php artisan route:cache`, which writes %s) and ask again', $none, $run, self::CACHE);
+        }
+
+        if (version_compare(sprintf('%d.%d.%d', $parts[1], $parts[2] ?? 0, $parts[3] ?? 0), '5.8.25', '>=')) {
+            return sprintf('%s: %s and ask again (the route cache before Laravel 7 holds serialised objects, which are not read)', $none, $run);
+        }
+
+        return sprintf(
+            '%s. Laravel %s has no `route:list --json` (it arrived in 5.8.25), and its route cache holds serialised objects, which are not read: write the routes to %s by hand, in the shape `route:list --json` gives, or name such a file with --routes, and ask again',
+            $none,
+            $version,
+            self::LISTING,
+        );
     }
 
     /**
