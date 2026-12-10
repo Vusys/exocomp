@@ -27,6 +27,16 @@ use Vusys\Exocomp\Source\SourceFile;
  */
 final readonly class Analyser
 {
+    /**
+     * Bytes beyond which a file is not parsed at all (#171). php-parser needs roughly a hundred
+     * times a file's size in memory, more for a dense array literal, so Composer's 12.8 MB
+     * optimised `autoload_static.php` died at PHP's 512 MB limit and took the whole run with
+     * it. The largest hand-written source measured across real applications is under 1 MB and
+     * the largest kept data class 2.3 MB; what lies beyond is generated maps and tables that
+     * declare nothing anybody asks about.
+     */
+    public const int MAX_BYTES = 3_000_000;
+
     private Parser $parser;
 
     private NameResolver $nameResolver;
@@ -53,6 +63,14 @@ final readonly class Analyser
      */
     public function analyseWithAst(SourceFile $file): array
     {
+        if (strlen($file->contents) > self::MAX_BYTES) {
+            throw new ParseFailure($file->displayPath, 1, sprintf(
+                'not parsed: %.1f MB is over the %d MB limit for one file',
+                strlen($file->contents) / 1_000_000,
+                self::MAX_BYTES / 1_000_000,
+            ));
+        }
+
         try {
             $statements = $this->parser->parse($file->contents);
         } catch (Error $error) {

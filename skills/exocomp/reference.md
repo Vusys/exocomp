@@ -188,6 +188,8 @@ project, `database/migrations/` and `routes/` are indexed alongside `app/`. So a
 anonymous class that holds them, are reachable by every command that takes a file. Dependencies are not
 indexed by default. When a block says a parent is `not in the index`, run `exocomp index --warm --vendor`.
 
+A file over 3 MB is not parsed: past that size it is a generated map or table, such as Composer's optimised `vendor/composer/autoload_static.php`, and parsing it can exhaust PHP's memory. `exocomp index --status` lists every file that is not in the index and why, under "files that will not parse".
+
 ## How receivers are typed
 
 A call is only as good as the type of its receiver. Beyond declared types, these are followed. A step

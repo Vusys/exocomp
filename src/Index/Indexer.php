@@ -24,9 +24,18 @@ use Vusys\Exocomp\Source\SourceFile;
  * A file that cannot be parsed is recorded as a failure and skipped. It must not abort the run:
  * an agent indexes a tree it is halfway through editing, and one broken file is the normal case
  * rather than an exceptional one.
+ *
+ * A run that dies anyway, at PHP's memory limit, keeps what it did (#171). Work is committed
+ * every {@see self::COMMIT_EVERY} files, and a large file is recorded as failed before it is
+ * parsed, so the next run skips the file that killed this one rather than dying on it again.
  */
 final readonly class Indexer
 {
+    private const int COMMIT_EVERY = 500;
+
+    /** Bytes above which a file is recorded as failed, and committed, before it is parsed. */
+    private const int RISKY_BYTES = 1_000_000;
+
     public function __construct(
         private IndexStore $store,
         private Analyser $analyser = new Analyser,
@@ -94,6 +103,11 @@ final readonly class Indexer
                     continue;
                 }
 
+                if ($size > self::RISKY_BYTES && $size <= Analyser::MAX_BYTES) {
+                    $this->store->putFailure($project->root, $path, $mtime, $size, 1, 'not parsed: the run that tried stopped part-way through it, most likely at PHP\'s memory limit');
+                    $this->checkpoint();
+                }
+
                 try {
                     $facts = FileFacts::from($this->analyser->analyse(SourceFile::fromPath($file->getPathname(), $path)));
                 } catch (ParseFailure $failure) {
@@ -106,7 +120,10 @@ final readonly class Indexer
                 $this->store->forgetFailure($project->root, $path);
                 $this->store->putBlob($hash, $facts);
                 $this->store->putFile($project->root, $path, $hash, $mtime, $size);
-                $parsed++;
+
+                if (++$parsed % self::COMMIT_EVERY === 0) {
+                    $this->checkpoint();
+                }
             }
         }
 
@@ -128,6 +145,12 @@ final readonly class Indexer
         $this->store->commitBatch();
 
         return new IndexReport($seen, $parsed, $reused, $removed, $failures, $carriedFailures + count($failures), microtime(true) - $start, $adopted);
+    }
+
+    private function checkpoint(): void
+    {
+        $this->store->commitBatch();
+        $this->store->beginBatch();
     }
 
     /**
