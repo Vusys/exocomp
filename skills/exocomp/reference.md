@@ -227,7 +227,7 @@ parsed out of ordinary PHP and SQL. The application is never booted, so these wo
 | Command | Notes |
 | --- | --- |
 | `model <class>` | table, attributes, attribute defaults, casts, fillable/guarded/hidden, accessors, relations and their target classes, global scopes, traits, and the `@property` block, each fact saying which class it came from. Each annotated property says what backs it. `--only=relation`, `--only=attributes` (defaults), `--only=annotated` and so on |
-| `facade <Facade[::method]>` | what runs, through the accessor and the container, and where the method is declared; a Laravel class alias (`Eventy`) is followed to its facade |
+| `facade <Facade[::method]>` | what runs, through the accessor and the container, and where the method is declared; a Laravel class alias (`Eventy`) is followed to its facade. An accessor naming an interface (`Gate`) is followed through the binding a provider gives it; with no binding read, the interface method is listed as not resolved and the exit is `3`, as it never runs |
 | `schema [table]` | columns and indexes rebuilt from the squashed dump plus every migration since; omit the table to list them all |
 | `config <key>` | where a dotted key is defined and everywhere it is read. `--defined` skips the corpus scan |
 | `bindings [filter]` | container bindings, interface to concrete, contextual ones included |

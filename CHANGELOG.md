@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`facade` follows a facade that names an interface to the class bound to it** (#149). `Gate::getFacadeAccessor()` returns `GateContract::class`, and `facade 'Gate::allows'` stopped there: `Illuminate\Contracts\Auth\Access\Gate::allows()`, `resolved`, "the facade names its class directly", exit 0, although an interface method has no body and never runs. An accessor that is a class name is now looked up in the container first, as Laravel does, so a facade whose `getFacadeAccessor()` returns `Reporter::class` runs the `CsvReporter` an `AppServiceProvider` binds it to, `inferred`. Where no binding is read, the facade is `textual`, the note says the interface is unbound and what runs is undecided, the interface method is listed as not resolved, and the exit is `3` (#137). An abstract class is treated the same way. `callers-of`, `references-to`, `calls-from` and `reaches` follow the same binding through a facade call.
+
 ## [0.11.0] - 2026-12-10
 
 ### Fixed
