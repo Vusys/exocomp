@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Vusys\Exocomp\Tests\Unit\Framework;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Vusys\Exocomp\Tests\Support\Cli;
 use Vusys\Exocomp\Tests\Support\Run;
@@ -78,6 +79,43 @@ final class LaravelWiringTest extends TestCase
         $this->assertSame(2, $run->exitCode);
         $this->assertStringContainsString('php artisan route:list --json > exocomp-routes.json', $run->errors);
         $this->assertSame(2, $this->exocomp(['reaches', 'route:*', '::neverCalledAnywhere'])->exitCode);
+    }
+
+    /**
+     * #168: `route:list --json` arrived in Laravel 5.8.25 and `routes-v7.php` in 7, so older
+     * versions are told what they can actually do.
+     *
+     * @return iterable<string, array{string, list<string>, list<string>}>
+     */
+    public static function oldLaravel(): iterable
+    {
+        yield 'Laravel 5.5' => ['5.5.*', ['Laravel 5.5.* has no `route:list --json`', '--routes'], ['routes-v7.php', 'run `php artisan']];
+        yield 'Laravel 6' => ['^6.0', ['run `php artisan route:list --json > exocomp-routes.json`', 'serialised'], ['routes-v7.php']];
+    }
+
+    /**
+     * @param  list<string>  $says
+     * @param  list<string>  $doesNotSay
+     */
+    #[DataProvider('oldLaravel')]
+    public function test_without_a_route_table_an_older_laravel_is_told_what_it_can_run(string $constraint, array $says, array $doesNotSay): void
+    {
+        @unlink($this->project->path('exocomp-routes.json'));
+        $this->project->write('composer.json', (string) json_encode(['require' => ['laravel/framework' => $constraint], 'autoload' => ['psr-4' => ['App\\' => 'app/']]]));
+
+        foreach ([['routes'], ['reaches', 'route:*', '::neverCalledAnywhere']] as $arguments) {
+            $run = $this->exocomp($arguments);
+
+            $this->assertSame(2, $run->exitCode);
+
+            foreach ($says as $text) {
+                $this->assertStringContainsString($text, $run->errors);
+            }
+
+            foreach ($doesNotSay as $text) {
+                $this->assertStringNotContainsString($text, $run->errors);
+            }
+        }
     }
 
     public function test_a_table_older_than_the_route_files_says_so(): void
