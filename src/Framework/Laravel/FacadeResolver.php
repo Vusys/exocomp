@@ -144,6 +144,14 @@ final class FacadeResolver
             return [$binding->concrete, Confidence::Inferred, sprintf('bound to "%s" in %s', $accessor, $binding->registeredBy ?? 'a service provider'), $this->abstractness($binding->concrete) !== null];
         }
 
+        // Bound, but to what is not known: several bindings could win, or the one that does is
+        // built by a factory too involved to read. The framework's default is not the answer.
+        if ($binding instanceof Binding) {
+            return [null, Confidence::Textual, $binding->kind === 'ambiguous'
+                ? sprintf('"%s" is %s', $accessor, $binding->note)
+                : sprintf('"%s" is bound in %s, %s', $accessor, $binding->registeredBy ?? $binding->path, $binding->note ?? 'to a class that is not named'), false];
+        }
+
         if ($isClassName) {
             $abstract = $this->abstractness($accessor);
 

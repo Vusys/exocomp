@@ -127,16 +127,85 @@ final class ContainerReader
 
     /**
      * What an abstract name resolves to, if anything registered it.
+     *
+     * One binding when one can be said to win ({@see self::candidatesFor()}); when several can,
+     * a binding with no concrete class, of kind `ambiguous`, whose note names them. A binding
+     * with no concrete class means the key is bound but to what is not known, so a caller does
+     * not fall back to a framework default the application replaced.
      */
     public function concreteFor(string $abstract): ?Binding
     {
-        foreach ($this->bindings as $binding) {
-            if ($binding->context === null && $binding->concrete !== null && ! in_array($binding->kind, ['extend', 'tag'], true) && strcasecmp($binding->abstract, $abstract) === 0) {
-                return $binding;
+        $candidates = $this->candidatesFor($abstract);
+
+        if (count($candidates) < 2) {
+            return $candidates[0] ?? null;
+        }
+
+        return new Binding(
+            $abstract,
+            null,
+            'ambiguous',
+            $candidates[0]->path,
+            $candidates[0]->line,
+            Confidence::Textual,
+            sprintf('bound %d ways, and which one the container gives is decided at runtime: %s', count($candidates), implode(', ', array_map(
+                static fn (Binding $binding): string => sprintf('%s in %s', $binding->concrete ?? 'a class its factory decides', $binding->registeredBy ?? $binding->path),
+                $candidates,
+            ))),
+        );
+    }
+
+    /**
+     * Every binding of an abstract name that may be the one the container gives (#150).
+     *
+     * The last registration wins, and Laravel registers the framework's providers first, then
+     * the packages' and then the application's, so an application provider that rebinds
+     * `translator` replaces the framework's binding whether or not the framework's provider is
+     * still registered. A `bindIf()` replaces nothing. Within one of those tiers the order is not
+     * read, so two bindings to different classes are both candidates, and a tier whose bindings
+     * are all conditional leaves the tier below it in the running.
+     *
+     * @return list<Binding> the most likely first
+     */
+    public function candidatesFor(string $abstract): array
+    {
+        $tiers = [];
+
+        // A binding whose factory could not be read still replaces what came before it.
+        foreach ([...$this->bindings, ...$this->declined] as $binding) {
+            if ($binding->context === null && ! in_array($binding->kind, ['extend', 'tag', 'morph'], true) && strcasecmp($binding->abstract, $abstract) === 0) {
+                $tiers[$this->tier($binding)][] = $binding;
             }
         }
 
-        return null;
+        krsort($tiers);
+        $candidates = [];
+
+        foreach ($tiers as $tier) {
+            foreach (array_reverse($tier) as $binding) {
+                $candidates[strtolower($binding->concrete ?? $binding->path.':'.$binding->line)] ??= $binding;
+            }
+
+            if (! array_all($tier, static fn (Binding $binding): bool => $binding->conditional)) {
+                break;
+            }
+        }
+
+        return array_values($candidates);
+    }
+
+    /**
+     * When a binding is registered, relative to the others: a `bindIf()` replaces nothing, the
+     * framework's providers run first, then the packages', then the application's.
+     */
+    private function tier(Binding $binding): int
+    {
+        return match (true) {
+            str_ends_with($binding->kind, 'if') => 0,
+            str_starts_with((string) $binding->registeredBy, 'Illuminate\\') => 1,
+            str_starts_with($binding->path, 'vendor/') => 2,
+            default => 3,
+        };
     }
 
     /**
@@ -155,7 +224,7 @@ final class ContainerReader
 
     private function readBindings(LoadedClass $class): void
     {
-        foreach ($this->containerCalls($class) as [$method, $arguments, $line]) {
+        foreach ($this->containerCalls($class) as [$method, $arguments, $line, $conditional]) {
             // `extend(X::class, fn ($x) => …)` decorates what the container gives for X, and
             // `tag([A::class, B::class], 'name')` is what `tagged('name')` gives back.
             if ($method === 'extend' && ($abstract = $arguments === [] ? null : $this->name($arguments[0]->value, $class)) !== null) {
@@ -194,16 +263,16 @@ final class ContainerReader
             $second = $arguments[1]->value ?? null;
 
             if (! $second instanceof Expr) {
-                $this->bindings[] = new Binding($abstract, $abstract, $method, $class->path, $line, Confidence::Resolved, 'bound to itself', $class->fqn);
+                $this->bindings[] = new Binding($abstract, $abstract, $method, $class->path, $line, Confidence::Resolved, 'bound to itself', $class->fqn, conditional: $conditional);
 
                 continue;
             }
 
-            $this->recordConcrete($class, $abstract, $method, $second, $line);
+            $this->recordConcrete($class, $abstract, $method, $second, $line, conditional: $conditional);
         }
     }
 
-    private function recordConcrete(LoadedClass $class, string $abstract, string $method, Expr $expression, int $line, ?string $context = null): void
+    private function recordConcrete(LoadedClass $class, string $abstract, string $method, Expr $expression, int $line, ?string $context = null, bool $conditional = false): void
     {
         $direct = $this->name($expression);
 
@@ -220,6 +289,7 @@ final class ContainerReader
                 $literal ? null : 'named by a string rather than ::class',
                 $class->fqn,
                 $context,
+                $conditional,
             );
 
             return;
@@ -228,14 +298,14 @@ final class ContainerReader
         $looked = $this->containerLookup($expression);
 
         if ($looked !== null) {
-            $this->bindings[] = new Binding($abstract, $looked, $method, $class->path, $line, Confidence::Inferred, 'the factory resolves it from the container', $class->fqn, $context);
+            $this->bindings[] = new Binding($abstract, $looked, $method, $class->path, $line, Confidence::Inferred, 'the factory resolves it from the container', $class->fqn, $context, $conditional);
 
             return;
         }
 
         // `instance('x', new Gateway())`: the object itself, not a factory.
         if ($expression instanceof Expr\New_ && $expression->class instanceof Node\Name) {
-            $this->bindings[] = new Binding($abstract, Analyser::resolvedName($expression->class), $method, $class->path, $line, Confidence::Resolved, 'the instance is a `new`', $class->fqn, $context);
+            $this->bindings[] = new Binding($abstract, Analyser::resolvedName($expression->class), $method, $class->path, $line, Confidence::Resolved, 'the instance is a `new`', $class->fqn, $context, $conditional);
 
             return;
         }
@@ -253,6 +323,7 @@ final class ContainerReader
                 'the factory returns one `new`, so this is what it builds',
                 $class->fqn,
                 $context,
+                $conditional,
             );
 
             return;
@@ -268,6 +339,7 @@ final class ContainerReader
             'built by a factory that does more than construct one class',
             $class->fqn,
             $context,
+            $conditional,
         );
     }
 
@@ -490,24 +562,33 @@ final class ContainerReader
      * Every call made on the container, however it was reached — `$this->app->…`, `app()->…`
      * and `App::…` are the same registration written three ways.
      *
-     * @return list<array{string, array<int, Node\Arg>, int}>
+     * Each says whether it is made inside an `if`, `switch`, `match` or ternary, and so may not
+     * be made at all.
+     *
+     * @return list<array{string, array<int, Node\Arg>, int, bool}>
      */
     private function containerCalls(LoadedClass $class): array
     {
+        $finder = new NodeFinder;
+        $branches = $finder->find([$class->node], static fn (Node $node): bool => $node instanceof Node\Stmt\If_
+            || $node instanceof Node\Stmt\Switch_
+            || $node instanceof Expr\Match_
+            || $node instanceof Expr\Ternary);
+        $conditional = static fn (Node $call): bool => array_any($branches, static fn (Node $branch): bool => $branch->getStartFilePos() <= $call->getStartFilePos() && $call->getEndFilePos() <= $branch->getEndFilePos());
         $calls = [];
 
-        foreach (new NodeFinder()->findInstanceOf([$class->node], Expr\MethodCall::class) as $call) {
+        foreach ($finder->findInstanceOf([$class->node], Expr\MethodCall::class) as $call) {
             if ($call->name instanceof Node\Identifier && $this->isContainer($call->var)) {
-                $calls[] = [strtolower($call->name->toString()), Analyser::arguments($call), $call->getStartLine()];
+                $calls[] = [strtolower($call->name->toString()), Analyser::arguments($call), $call->getStartLine(), $conditional($call)];
             }
         }
 
-        foreach (new NodeFinder()->findInstanceOf([$class->node], Expr\StaticCall::class) as $call) {
+        foreach ($finder->findInstanceOf([$class->node], Expr\StaticCall::class) as $call) {
             if ($call->class instanceof Node\Name && $call->name instanceof Node\Identifier) {
                 $class_ = Analyser::resolvedName($call->class);
 
-                if (str_ends_with($class_, '\\App') || $class_ === 'App') {
-                    $calls[] = [strtolower($call->name->toString()), Analyser::arguments($call), $call->getStartLine()];
+                if (str_ends_with($class_, '\App') || $class_ === 'App') {
+                    $calls[] = [strtolower($call->name->toString()), Analyser::arguments($call), $call->getStartLine(), $conditional($call)];
                 }
             }
         }
