@@ -350,6 +350,44 @@ final class LaravelWiringTest extends TestCase
         $this->assertStringContainsString('scopeClosed()', $output);
     }
 
+    public function test_a_method_returning_a_collection_is_not_a_relation(): void
+    {
+        // Eloquent's Collection uses a trait from the relations namespace; that does not make it a relation (#132).
+        $this->project->write('vendor/illuminate/src/Database/Eloquent/Relations/Concerns/InteractsWithDictionary.php', "<?php\n\nnamespace Illuminate\\Database\\Eloquent\\Relations\\Concerns;\n\ntrait InteractsWithDictionary {}\n");
+        $this->project->write('vendor/illuminate/src/Database/Eloquent/Collection.php', "<?php\n\nnamespace Illuminate\\Database\\Eloquent;\n\nuse Illuminate\\Database\\Eloquent\\Relations\\Concerns\\InteractsWithDictionary;\n\nclass Collection { use InteractsWithDictionary; }\n");
+        $this->project->write('app/Wiring/Post.php', <<<'PHP'
+            <?php
+
+            namespace App\Wiring;
+
+            use Illuminate\Database\Eloquent\Collection;
+            use Illuminate\Database\Eloquent\Model;
+
+            final class Post extends Model
+            {
+                public function publishedComments(): Collection
+                {
+                    return new Collection;
+                }
+            }
+            PHP);
+
+        $run = $this->exocomp(['model', 'App\Wiring\Post', '--json']);
+        $names = array_column($this->records($run), 'name');
+
+        $this->assertSame(0, $run->exitCode);
+        $this->assertContains('table', $names);
+        $this->assertNotContains('publishedComments', $names);
+    }
+
+    /**
+     * @return list<array<array-key, mixed>>
+     */
+    private function records(Run $run): array
+    {
+        return array_values(array_filter(array_map(static fn (string $line): mixed => json_decode($line, true), $run->lines()), is_array(...)));
+    }
+
     /**
      * @param  list<string>  $arguments
      */

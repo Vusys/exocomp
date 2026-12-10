@@ -510,7 +510,8 @@ final class ModelReader
         $core = null;
 
         foreach ($this->source->withAncestors($returnFqn) as $ancestor) {
-            if (str_starts_with($ancestor->fqn, self::RELATION_NAMESPACE)) {
+            // A trait in that namespace is not a relation: Eloquent's Collection uses one (#132).
+            if (str_starts_with($ancestor->fqn, self::RELATION_NAMESPACE) && ! $ancestor->node instanceof Node\Stmt\Trait_) {
                 $core = $ancestor->fqn;
 
                 break;
