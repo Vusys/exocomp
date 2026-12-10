@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-10
+
 ### Fixed
 
 - **`model` no longer lists a method returning an Eloquent `Collection` as a custom relation** (#132). The check for a relation class's ancestry accepted any class using a trait from Eloquent's relations namespace, and `Collection` uses `InteractsWithDictionary`. Traits are now skipped, so only a class extending a relation counts.
