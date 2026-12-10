@@ -14,6 +14,7 @@ use Vusys\Exocomp\Index\SymbolRecord;
 use Vusys\Exocomp\Output\Result;
 use Vusys\Exocomp\Output\Row;
 use Vusys\Exocomp\Output\Section;
+use Vusys\Exocomp\Project\AmbiguousName;
 use Vusys\Exocomp\Project\SymbolNotFound;
 use Vusys\Exocomp\Symbol\SymbolKind;
 use Vusys\Exocomp\Symbol\SymbolRef;
@@ -70,7 +71,11 @@ abstract class RelationCommand extends IndexedCommand
         // not know is looked up through Composer's autoload map before it is refused. The edges
         // themselves were never the problem: they are recorded by the files that declare the
         // children, so they exist whether or not the parent does.
-        $fqn = $subject instanceof SymbolRecord ? $subject->fqn : $this->outsideTheIndex($ref, $context, $notes);
+        $fqn = $subject instanceof SymbolRecord ? $subject->fqn : $this->outsideTheIndex($ref, $graph, $context, $notes);
+
+        // A short name the locator corrected is in the index after all, under its real name,
+        // and is held to the same kind check as when it is asked for by that name.
+        $subject ??= $graph->classLike($fqn);
 
         // "0 implementors" of a class, or "0 users" of something that is not a trait, read as
         // an answer when the question could not have one.
@@ -124,16 +129,22 @@ abstract class RelationCommand extends IndexedCommand
     /**
      * @param  list<string>  $notes
      */
-    private function outsideTheIndex(SymbolRef $ref, CommandContext $context, array &$notes): string
+    private function outsideTheIndex(SymbolRef $ref, SymbolGraph $graph, CommandContext $context, array &$notes): string
     {
         try {
             $located = $context->locator->locateOwner($ref);
+        } catch (AmbiguousName $ambiguous) {
+            throw $ambiguous;
         } catch (SymbolNotFound) {
             throw new SymbolNotFound($ref->owner, sprintf(
                 '"%s" is not a class, interface or trait in the index, and Composer cannot place it either — check the name with: exocomp locate %s',
                 $ref->owner,
                 $this->shortName($ref->owner),
             ));
+        }
+
+        if ($graph->classLike($located->declaration->fqn) instanceof SymbolRecord) {
+            return $located->declaration->fqn;
         }
 
         $notes[] = sprintf(

@@ -12,7 +12,7 @@ use RuntimeException;
  * missing symbol apart from a broken invocation, and collapsing them into one non-zero code
  * makes both untrustworthy.
  */
-final class SymbolNotFound extends RuntimeException
+class SymbolNotFound extends RuntimeException
 {
     public function __construct(public readonly string $address, string $reason)
     {

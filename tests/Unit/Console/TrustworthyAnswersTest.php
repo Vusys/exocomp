@@ -76,6 +76,40 @@ final class TrustworthyAnswersTest extends TestCase
         $this->assertStringContainsString('exocomp subclasses', $run->errors);
     }
 
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function shortNameOfTheWrongKind(): iterable
+    {
+        yield 'implementors' => ['implementors', 'exocomp implementors: App\Inference\Gateway is a class, not an interface — for the classes that extend it: exocomp subclasses \'App\Inference\Gateway\''];
+        yield 'traits-users' => ['traits-users', 'exocomp traits-users: App\Inference\Gateway is a class, not a trait — for the classes that extend it: exocomp subclasses \'App\Inference\Gateway\'; for an interface: exocomp implementors \'App\Inference\Gateway\''];
+    }
+
+    #[DataProvider('shortNameOfTheWrongKind')]
+    public function test_a_short_name_is_held_to_the_same_kind_check(string $command, string $error): void
+    {
+        // The short name is corrected to the indexed class, and then answered exactly as the
+        // full name is: not as "1 implementor" or "0 users" of something that is neither (#156).
+        $run = Cli::inLaravel([$command, 'Gateway']);
+
+        $this->assertSame(1, $run->exitCode);
+        $this->assertSame($error, explode("\n", $run->errors)[0]);
+        $this->assertStringNotContainsString('outside the indexed source roots', $run->errors);
+    }
+
+    public function test_a_corrected_short_name_is_not_said_to_be_outside_the_index(): void
+    {
+        // `src/` is an indexed root: the class was found there, not through Composer (#156).
+        $run = Cli::inCorpus(['subclasses', 'AbstractBase']);
+
+        $this->assertSame(0, $run->exitCode);
+        $this->assertSame([
+            '1 subclass of Fixtures\TierA\AbstractBase',
+            'note: nothing is declared as "AbstractBase" — answered Fixtures\TierA\AbstractBase instead',
+        ], array_slice($run->lines(), 0, 2));
+        $this->assertStringNotContainsString('outside the indexed source roots', $run->output);
+    }
+
     public function test_every_closure_is_its_own_caller(): void
     {
         $output = Cli::inLaravel(['callers-of', 'App\Inference\Gateway::refund', '--max-tokens', '0'])->output;
