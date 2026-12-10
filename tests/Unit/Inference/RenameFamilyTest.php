@@ -71,6 +71,21 @@ final class RenameFamilyTest extends TestCase
         $this->assertStringContainsString('which does not declare contacts()', $run->output);
     }
 
+    public function test_a_namespace_named_like_a_class_is_not_a_reference_to_it(): void
+    {
+        // Livewire's shape: a component `Proxy` beside a directory of sub-components in the
+        // namespace `Proxy`. Rewriting that namespace is not part of renaming the class (#140).
+        $this->project->write('src/Server/Proxy.php', "<?php\nnamespace Fixtures\\Server;\nclass Proxy { public function restart(): void {} }\n");
+        $this->project->write('src/Server/Proxy/Logs.php', "<?php\nnamespace Fixtures\\Server\\Proxy;\nclass Logs { public function tail(): ?\\Fixtures\\Server\\Proxy { return null; } }\n");
+
+        $run = $this->exocomp(['references-to', 'Fixtures\Server\Proxy']);
+
+        $this->assertSame(0, $run->exitCode);
+        $this->assertSame('1 reference to Fixtures\Server\Proxy  (1 resolved, 0 inferred, 0 unresolved)', $run->lines()[0]);
+        $this->assertStringContainsString('src/Server/Proxy/Logs.php:3:39', $run->output);
+        $this->assertStringNotContainsString('src/Server/Proxy/Logs.php:2:', $run->output);
+    }
+
     /**
      * @param  list<string>  $arguments
      */

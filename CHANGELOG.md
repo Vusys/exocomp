@@ -22,6 +22,7 @@ All notable changes to this project are documented here. The format follows
 - **A short name carried by several classes names them** (#134). `show CategoryResource`, `members`, `callers-of`, `references-to` and the inheritance queries said "no declaration found" and advised `--scan`, which could not help. They now say `"CategoryResource" is ambiguous — it is declared as …`, up to three names and then a pointer to `locate`, and exit 1.
 - **`subclasses`, `implementors` and `traits-users` treat a short name as its full name** (#156). The class it is corrected to is checked for kind, so `implementors` of a class and `traits-users` of a class are errors rather than "1 implementor" and "0 users", and an indexed class is no longer said to be outside the indexed source roots.
 - **`facade` finds a facade by its short name wherever it is** (#157, #136). Only the first indexed class of that name was tried, so a facade named after the class behind it, as Bagisto's `Core`, `Cart` and `Payment` are, was "not a facade" whenever that class's path sorted first. Every indexed class of the name is now tried, and then every class the project imports under it, which finds a package facade in `vendor/` such as Filament's `Filament`.
+- **A `namespace` declaration is not a reference to the class of the same name** (#140). `references-to 'App\Livewire\Server\Proxy'` listed `namespace App\Livewire\Server\Proxy;` in each of the seven sub-components beside it as `resolved`, the set a rename may rewrite.
 
 ## [0.10.2] - 2026-11-27
 
