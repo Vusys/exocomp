@@ -227,6 +227,12 @@ final class ReferenceScanner extends NodeVisitorAbstract
             default => [null, null, ''],
         };
 
+        if ($node instanceof Node\Expr\Array_) {
+            $this->callableReference($node, $member);
+
+            return;
+        }
+
         if (! $name instanceof Node || ! $receiver instanceof Node) {
             $this->declarationReference($node, $member);
 
@@ -341,6 +347,35 @@ final class ReferenceScanner extends NodeVisitorAbstract
         }
 
         $this->record($node, $kind, $confidence, $reason);
+    }
+
+    /**
+     * `[Order::class, 'refund']`: a method named as a callable, the shape a route action, a
+     * `$listen` entry and a callback all take. `inferred`, because nothing at the site says the
+     * array is ever called; it is a callable only where it is passed as one.
+     */
+    private function callableReference(Node\Expr\Array_ $array, string $member): void
+    {
+        [$class, $method] = count($array->items) === 2 ? $array->items : [null, null];
+
+        if (! $class instanceof Node\ArrayItem || ! $method instanceof Node\ArrayItem || $class->key instanceof Node\Expr || $method->key instanceof Node\Expr
+            || ! $method->value instanceof Node\Scalar\String_ || strcasecmp($method->value->value, $member) !== 0
+            || ! $class->value instanceof Node\Expr\ClassConstFetch || ! $class->value->class instanceof Node\Name
+            || ! $class->value->name instanceof Identifier || strcasecmp($class->value->name->toString(), 'class') !== 0
+            || $this->targetKind() !== SymbolKind::Method) {
+            return;
+        }
+
+        $type = $this->staticReceiverType($class->value->class);
+        $relation = $type->isKnown() ? $this->relation((string) $type->fqn) : null;
+
+        if ($relation === null) {
+            return;
+        }
+
+        $this->record($array, 'callable', $this->targetDeclared ? $this->weaker($relation['confidence'], Confidence::Inferred) : Confidence::Textual, $this->targetDeclared
+            ? $relation['reason'].', named as a callable'
+            : $this->undeclared);
     }
 
     /**

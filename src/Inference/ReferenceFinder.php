@@ -94,6 +94,10 @@ final class ReferenceFinder
         $isTrait = $graph->classLike($target->owner)?->kind === SymbolKind::TraitType;
         $candidates = $this->candidates($shortName, $spellings, $isTrait ? null : $this->shortName($target->owner));
 
+        if ($target->hasMember() && ! $isTrait) {
+            $candidates = $this->withCallables($candidates, $shortName, $this->shortName($target->owner));
+        }
+
         foreach ($candidates as $searched => $path) {
             if ($deadline !== null && microtime(true) > $deadline) {
                 $this->unsearched = count($candidates) - $searched;
@@ -395,6 +399,37 @@ final class ReferenceFinder
 
         foreach ([[$primary], ...array_map(static fn (string $spelling): array => $owner === null ? [$spelling] : [$spelling, $owner], $spellings)] as $names) {
             foreach ($this->index->store->pathsMentioning($this->project->root, $names) as $path) {
+                $paths[$path] = true;
+            }
+        }
+
+        $found = array_keys($paths);
+        sort($found);
+
+        return $found;
+    }
+
+    /**
+     * Adds the files that may name the member as a callable, `[Order::class, 'refund']`. The
+     * method half is a string, which the index does not record as a mention, so these are the
+     * files that mention the class and `::class`, kept when the name is written there quoted:
+     * a cheap read, and a parse only for those.
+     *
+     * ponytail: a subclass named in the pair, `[SubOrder::class, 'refund']`, is not looked for;
+     * that needs the subclasses' short names here too.
+     *
+     * @param  list<string>  $candidates
+     * @return list<string>
+     */
+    private function withCallables(array $candidates, string $member, string $owner): array
+    {
+        $paths = array_fill_keys($candidates, true);
+        $quoted = '/([\'"])'.preg_quote($member, '/').'\1/i';
+
+        foreach ($this->index->store->pathsMentioning($this->project->root, [$owner, 'class']) as $path) {
+            $absolute = $this->project->path($path);
+
+            if (! isset($paths[$path]) && is_file($absolute) && preg_match($quoted, (string) @file_get_contents($absolute)) === 1) {
                 $paths[$path] = true;
             }
         }

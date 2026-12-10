@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`references-to` and `callers-of` find a method named as a callable, `[ProductController::class, 'sync']`** (#160). A route action, a `$listen` entry or a callback written that way was in no group, so a wired controller action or listener had "0 callers" and exit 1. It is now an `inferred` reference of kind `callable` (nothing at the site says the array is ever called), and `callers-of` lists the declaration or file it is written in. The pair is found when it names the method's own class; one naming a subclass is not yet looked for.
+
 ## [0.10.3] - 2026-12-10
 
 ### Fixed
