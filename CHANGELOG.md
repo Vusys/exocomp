@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - **A function is addressable by its name** (#167). `show`, `callers-of` and `references-to` said "nothing is declared" for a function `locate` finds in the index, global or namespaced, including one declared beside a class in a PSR-4 file, and `show --scan` did not look for functions at all. They now find it by the name `calls-from` gives it: `callers-of safe_raw_html` lists the methods that call it, and `references-to` its declaration and every call, with an unqualified call in a namespace counted as a call to the global function unless the namespace declares its own.
+- **A call on the result of a project function is typed from its return type** (#153). `core()->getCurrentChannel()` was unresolved with "no declaration of it is indexed", although the index holds `core()`: a function's return type was never recorded, and an unqualified call in a namespace was looked up only under the namespaced name. The index now records a function's native return type and the class its `@return` names, and the call falls back to the global function as PHP does, so the native type is `resolved` and the `@return` `inferred`. In Bagisto, `callers-of 'Webkul\Core\Core::getCurrentChannel'` resolves all 112 callers, where 105 were unresolved. A function that declares no class-like return type says so. The index format changed, so the cache is rebuilt on first use.
 
 ## [0.10.4] - 2026-12-10
 

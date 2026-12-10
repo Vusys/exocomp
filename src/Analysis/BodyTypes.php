@@ -298,11 +298,26 @@ final readonly class BodyTypes
     }
 
     /**
+     * The class a function's `@return` names, for a helper with no native return type: `core()`
+     * documented as `@return \Webkul\Core\Core`.
+     *
+     * @param  list<Import>  $imports
+     * @return ?array{string, string}
+     */
+    public function functionReturn(Stmt\Function_ $function, string $functionFqn, array $imports): ?array
+    {
+        $documented = $this->documented($function, 'return', $functionFqn, $imports);
+
+        // `static` and a class template have no class to be relative to outside a class.
+        return $documented === null || in_array($documented[0], ['static', self::RECEIVER_ELEMENT], true) ? null : $documented;
+    }
+
+    /**
      * @param  list<Import>  $imports
      * @param  list<string>  $templates  the class's `@template` names
      * @return ?array{string, string}
      */
-    private function documented(Stmt\Property|ClassMethod $node, string $tag, string $classFqn, array $imports, array $templates = []): ?array
+    private function documented(Stmt\Property|ClassMethod|Stmt\Function_ $node, string $tag, string $classFqn, array $imports, array $templates = []): ?array
     {
         $docblock = $node->getDocComment()?->getText() ?? '';
         $name = $this->docblocks->read($docblock)[$tag];

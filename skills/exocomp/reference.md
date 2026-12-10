@@ -199,6 +199,7 @@ through a docblock, a convention or a binding is `inferred`. A step through a na
 | `Invoice::find(1)`, `Invoice::query()->where(…)->latest()->first()`, `Invoice::factory()->create()`, `foreach (Invoice::all() as $invoice)`, `$invoices[0]` | the model | `inferred` |
 | `$client->invoices()->create([])`, `$client->invoices->first()`, `foreach ($client->invoices as $invoice)`, `$client->latestInvoice` | the related model, read from the relation method's `return $this->hasMany(Invoice::class)` | `inferred` |
 | `auth()->user()`, `Auth::user()`, a guard's `user()`, `$request->user()` | the user model `config/auth.php` names | `inferred` |
+| `core()` and other functions the project declares, global or namespaced | its native return type, or a single class in its `@return` | `resolved` / `inferred` |
 | `request()` and other helper functions in `vendor/` | a native return type, or a `@return` evaluated against the call (`request()` is the `Request`, `request('key')` is not) | `resolved` / `inferred` |
 | `$this->guard()`, declared only in a vendor parent or trait | its native return type, or a single class in its `@return` | `inferred` |
 | a method that returns `static` or `self` | the receiver's class, or the declaring class | `resolved` |

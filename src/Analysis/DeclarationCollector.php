@@ -279,10 +279,13 @@ final class DeclarationCollector
 
     private function collectFunction(Stmt\Function_ $node): void
     {
+        $fqn = $node->namespacedName?->toString() ?? $node->name->toString();
+        $documented = $this->bodyTypes->functionReturn($node, $fqn, $this->imports);
+
         $this->declarations[] = new Declaration(
             kind: SymbolKind::FunctionDecl,
             name: $node->name->toString(),
-            fqn: $node->namespacedName?->toString() ?? $node->name->toString(),
+            fqn: $fqn,
             startLine: $node->getStartLine(),
             endLine: $node->getEndLine(),
             startColumn: $this->file->columnAt($node->getStartFilePos()),
@@ -293,6 +296,9 @@ final class DeclarationCollector
             signature: $this->signatures->function($node, false),
             fullSignature: $this->signatures->function($node, true),
             hasBody: true,
+            typeFqn: self::classLikeTypeOf($node->returnType),
+            inferredFqn: $documented[0] ?? null,
+            inferredReason: $documented[1] ?? null,
         );
     }
 
