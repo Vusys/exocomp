@@ -71,7 +71,8 @@ final readonly class Indexer
                 $present[$path] = true;
                 $seen++;
 
-                $size = $file->getSize();
+                // SplFileInfo throws rather than return false; the stub is wider than the method.
+                $size = (int) $file->getSize();
                 $mtime = $file->getMTime();
                 $record = $known[$path] ?? null;
 

@@ -75,8 +75,7 @@ final class AutoloadSectionsTest extends TestCase
 
     public function test_a_loader_it_cannot_follow_is_reported(): void
     {
-        $this->helpers();
-        $this->project->write('bootstrap/direct.php', "<?php\nfunction direct_helper(): int\n{\n    return 1;\n}\nrequire base_path('bootstrap/elsewhere.php');\n");
+        $this->helpers()->write('bootstrap/direct.php', "<?php\nfunction direct_helper(): int\n{\n    return 1;\n}\nrequire base_path('bootstrap/elsewhere.php');\n");
 
         $status = $this->records($this->exocomp(['index', '--status', '--json']));
 
@@ -120,9 +119,9 @@ final class AutoloadSectionsTest extends TestCase
         $this->assertSame([['legacy/Gateway.php', 2]], $this->places($run));
     }
 
-    private function helpers(): void
+    private function helpers(): TemporaryProject
     {
-        $this->project = TemporaryProject::withFiles([
+        return $this->project = TemporaryProject::withFiles([
             'composer.json' => '{"name":"x/rpf","autoload":{"psr-4":{"App\\\\":"app/"},"files":["bootstrap/includeHelpers.php","bootstrap/direct.php"]}}',
             'bootstrap/includeHelpers.php' => "<?php\n\$files = glob(__DIR__.'/helpers/*.php');\nforeach (\$files as \$file) {\n    require \$file;\n}\nforeach (glob(__DIR__.'/globbed/*.php') as \$file) {\n    require \$file;\n}\nrequire_once __DIR__.'/more/required.php';\n",
             'bootstrap/globbed/listed.php' => "<?php\nfunction globbed_helper(): int\n{\n    return 3;\n}\n",
