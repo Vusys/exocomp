@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`check --update-baseline` exits 0, as its help says** (#143). A match a rule could not decide made the recording run exit 3, without the note that explains it. It now prints that note, and `--json` gives a `{"recorded":…,"baseline":…}` record where it gave nothing.
+
 ## [0.10.2] - 2026-11-27
 
 ### Fixed
