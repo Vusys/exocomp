@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows
   - a local scope called further along a builder chain, `Server::query()->whereProxyType()`, is a caller of `scopeWhereProxyType`, as `calls-from` already said (#145);
   - a static call on a project facade lands on the class behind it, as `reaches` already said: `callers-of 'Webkul\Checkout\Cart::collectTotals'` in Bagisto finds 49 callers, not 10, and `Cart::setCouponCode($code)->collectTotals()` is typed through the facade rather than left unresolved. `calls-from` shows the facade call with where it lands, `Basket::recalculate  → App\Services\Basket::recalculate`, rather than as a resolved call to a method the facade does not declare (#152);
   - a relation read as a property, `$order->customer`, is a call to `Order::customer()` in `calls-from` and `reaches`, as `callers-of` already said, so `reaches` no longer reports "no path" for it (#135).
+- **`references-to` and `callers-of` find a method named as a callable, `[ProductController::class, 'sync']`** (#160). A route action, a `$listen` entry or a callback written that way was in no group, so a wired controller action or listener had "0 callers" and exit 1. It is now an `inferred` reference of kind `callable` (nothing at the site says the array is ever called), and `callers-of` lists the declaration or file it is written in. The pair is found when it names the method's own class; one naming a subclass is not yet looked for.
 
 ## [0.10.3] - 2026-12-10
 
