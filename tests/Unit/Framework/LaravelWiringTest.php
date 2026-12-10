@@ -380,6 +380,22 @@ final class LaravelWiringTest extends TestCase
         $this->assertNotContains('publishedComments', $names);
     }
 
+    public function test_soft_deletes_adds_a_datetime_cast_unless_the_model_casts_the_column(): void
+    {
+        // SoftDeletes::initializeSoftDeletes() casts the deleted-at column, named by DELETED_AT if declared (#133).
+        $this->project->write('vendor/illuminate/src/Database/Eloquent/SoftDeletes.php', "<?php\n\nnamespace Illuminate\\Database\\Eloquent;\n\ntrait SoftDeletes {}\n");
+
+        foreach (['Invoiced' => '', 'Archived' => "const DELETED_AT = 'archived_at';", 'Overridden' => "protected \$casts = ['deleted_at' => 'immutable_datetime'];"] as $class => $body) {
+            $this->project->write("app/Wiring/{$class}.php", "<?php\n\nnamespace App\\Wiring;\n\nuse Illuminate\\Database\\Eloquent\\Model;\nuse Illuminate\\Database\\Eloquent\\SoftDeletes;\n\nfinal class {$class} extends Model\n{\n    use SoftDeletes;\n\n    {$body}\n}\n");
+        }
+
+        $casts = fn (string $class): array => array_column(array_filter($this->records($this->exocomp(['model', 'App\\Wiring\\'.$class, '--only', 'casts', '--json'])), static fn (array $record): bool => isset($record['name'])), 'value', 'name');
+
+        $this->assertSame(['deleted_at' => 'datetime'], $casts('Invoiced'));
+        $this->assertSame(['archived_at' => 'datetime'], $casts('Archived'));
+        $this->assertSame(['deleted_at' => 'immutable_datetime'], $casts('Overridden'));
+    }
+
     /**
      * @return list<array<array-key, mixed>>
      */

@@ -1150,7 +1150,38 @@ final class ModelReader
                     $own->fqn,
                 );
             }
+
+            if (str_ends_with($ancestor, '\\SoftDeletes')) {
+                $this->recordSoftDeleteCast($ancestor, $path, $line, $own->fqn);
+            }
         }
+    }
+
+    /**
+     * `SoftDeletes::initializeSoftDeletes()` casts the deleted-at column to `datetime` unless the
+     * model already casts it. The column is `deleted_at`, or whatever `DELETED_AT` names.
+     */
+    private function recordSoftDeleteCast(string $trait, string $path, ?int $line, string $model): void
+    {
+        $column = 'deleted_at';
+
+        foreach ($this->loaded as $class) {
+            foreach ($class->node->getConstants() as $constants) {
+                foreach ($constants->consts as $constant) {
+                    if ($constant->name->toString() === 'DELETED_AT' && $constant->value instanceof Node\Scalar\String_) {
+                        $column = $constant->value->value;
+
+                        break 3;
+                    }
+                }
+            }
+        }
+
+        if (array_any([...$this->facts, ...$this->declined], static fn (ModelFact $fact): bool => $fact->group === 'casts' && $fact->name === $column)) {
+            return;
+        }
+
+        $this->facts[] = new ModelFact('casts', $column, 'datetime', Confidence::Inferred, $path, $line, 'added by '.$trait, $model);
     }
 
     /**

@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows
 
 - **`model` no longer lists a method returning an Eloquent `Collection` as a custom relation** (#132). The check for a relation class's ancestry accepted any class using a trait from Eloquent's relations namespace, and `Collection` uses `InteractsWithDictionary`. Traits are now skipped, so only a class extending a relation counts.
 - **`check --update-baseline` exits 0, as its help says** (#143). A match a rule could not decide made the recording run exit 3, without the note that explains it. It now prints that note, and `--json` gives a `{"recorded":…,"baseline":…}` record where it gave nothing.
+- **`model` lists the `datetime` cast that `SoftDeletes` adds** (#133). The trait casts the deleted-at column when the model does not, so `deleted_at` (or the column `DELETED_AT` names) is now listed under casts, noted as added by the trait. A cast the model declares for that column still wins.
 
 ## [0.10.2] - 2026-11-27
 
