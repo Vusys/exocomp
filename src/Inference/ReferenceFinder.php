@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Vusys\Exocomp\Inference;
 
+use Closure;
 use PhpParser\NodeTraverser;
 use PhpToken;
 use Vusys\Exocomp\Analysis\Analyser;
@@ -209,7 +210,7 @@ final class ReferenceFinder
 
             try {
                 if ($names !== null) {
-                    $inView = $this->namedAt($target, $this->nameSitesOf($compiler->toPhp($contents), $path), $names, $path, $types);
+                    $inView = $this->namedAt($target, $this->nameSitesOf($contents, $path, $compiler->toPhp(...)), $names, $path, $types);
                 } else {
                     [$analysis, $statements] = $this->analyser->analyseWithAst(SourceFile::fromString($compiler->toPhp($contents), $path));
                     $scanner = new ReferenceScanner($target, $analysis, $graph, $types, $magic, $spellings, $declared, 'no declaration of this name', $eloquent);
@@ -249,21 +250,24 @@ final class ReferenceFinder
     }
 
     /**
-     * The class names some PHP writes: kept by the index for these bytes, or read now and kept.
-     * They are a fact about the bytes alone, so the same bytes anywhere, a Blade view's compiled
-     * PHP included, share them. Under `--no-sync` a file's bytes need not be the ones indexed,
-     * which is why they are hashed here rather than looked up by path.
+     * The class names a file writes: kept by the index for these bytes, or read now and kept.
+     * They are a fact about the bytes alone, so the same bytes anywhere share them. Under
+     * `--no-sync` a file's bytes need not be the ones indexed, which is why they are hashed here
+     * rather than looked up by path. A Blade view is kept under its own bytes too, apart from
+     * PHP's, so it is compiled only when it changes.
      *
+     * @param  (Closure(string): string)|null  $compile  turns a view's bytes into the PHP to read
      * @return array<string, list<array{string, string, int, int, string, string}>>
      *
      * @throws ParseFailure
      */
-    private function nameSitesOf(string $php, string $path): array
+    private function nameSitesOf(string $contents, string $path, ?Closure $compile = null): array
     {
-        $hash = hash('xxh128', $php);
+        $hash = ($compile === null ? '' : 'blade:').hash('xxh128', $contents);
         $sites = $this->index->store->nameSites($hash);
 
         if ($sites === null) {
+            $php = $compile === null ? $contents : $compile($contents);
             $sites = $this->analyser->analyse(SourceFile::fromString($php, $path), nameSites: true)->nameSites ?? [];
             $this->index->store->putNameSites($hash, $sites);
         }
