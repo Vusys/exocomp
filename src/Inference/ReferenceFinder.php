@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Vusys\Exocomp\Inference;
 
+use Closure;
 use PhpParser\NodeTraverser;
 use PhpToken;
 use Vusys\Exocomp\Analysis\Analyser;
+use Vusys\Exocomp\Analysis\NameSiteCollector;
 use Vusys\Exocomp\Framework\Laravel\AuthModel;
 use Vusys\Exocomp\Framework\Laravel\Binding;
 use Vusys\Exocomp\Framework\Laravel\BladeSource;
@@ -23,6 +25,7 @@ use Vusys\Exocomp\Project\SymbolLocator;
 use Vusys\Exocomp\Source\ParseFailure;
 use Vusys\Exocomp\Source\SourceFile;
 use Vusys\Exocomp\Symbol\Confidence;
+use Vusys\Exocomp\Symbol\Identifier;
 use Vusys\Exocomp\Symbol\SymbolKind;
 use Vusys\Exocomp\Symbol\SymbolRef;
 
@@ -103,6 +106,10 @@ final class ReferenceFinder
             $candidates = $this->withCallables($candidates, $shortName, $this->shortName($target->owner));
         }
 
+        // A class is found by its name alone, which the index has already resolved and kept.
+        $byName = ! $target->hasMember() && ($graph->classLike($target->owner) instanceof SymbolRecord || ! $graph->function($target->owner) instanceof SymbolRecord);
+        $names = [Identifier::fold($target->owner), ...array_map(Identifier::fold(...), $aliasNames)];
+
         foreach ($candidates as $searched => $path) {
             if ($deadline !== null && microtime(true) > $deadline) {
                 $this->unsearched = count($candidates) - $searched;
@@ -121,6 +128,12 @@ final class ReferenceFinder
             }
 
             try {
+                if ($byName) {
+                    $references = [...$references, ...$this->namedAt($target, $this->nameSitesOf((string) @file_get_contents($absolute), $path), $names, $path, $types)];
+
+                    continue;
+                }
+
                 [$analysis, $statements] = $this->analyser->analyseWithAst(SourceFile::fromPath($absolute, $path));
             } catch (ParseFailure $failure) {
                 // A file that will not parse cannot be searched, and saying so matters: "no
@@ -138,7 +151,7 @@ final class ReferenceFinder
             $this->excluded += $scanner->excluded();
         }
 
-        $references = [...$references, ...$this->bladeReferences($target, $graph, $types, $magic, [...$spellings, ...$aliasNames], $undeclared === null, $eloquent, $shortName)];
+        $references = [...$references, ...$this->bladeReferences($target, $graph, $types, $magic, [...$spellings, ...$aliasNames], $undeclared === null, $eloquent, $shortName, $byName ? $names : null)];
 
         if ($includeStrings) {
             $references = [...$references, ...$this->stringReferences($target)];
@@ -157,9 +170,10 @@ final class ReferenceFinder
      * is stronger than `inferred`.
      *
      * @param  list<string>  $spellings
+     * @param  list<string>|null  $names  the folded names a class is written as, when the target is one
      * @return list<Reference>
      */
-    private function bladeReferences(SymbolRef $target, SymbolGraph $graph, TypeResolver $types, Magic $magic, array $spellings, bool $declared, ?EloquentChain $eloquent, string $shortName): array
+    private function bladeReferences(SymbolRef $target, SymbolGraph $graph, TypeResolver $types, Magic $magic, array $spellings, bool $declared, ?EloquentChain $eloquent, string $shortName, ?array $names): array
     {
         $directories = $this->viewDirectories($graph);
 
@@ -195,17 +209,21 @@ final class ReferenceFinder
             $path = $this->project->displayPath($file->getPathname());
 
             try {
-                [$analysis, $statements] = $this->analyser->analyseWithAst(SourceFile::fromString($compiler->toPhp($contents), $path));
+                if ($names !== null) {
+                    $inView = $this->namedAt($target, $this->nameSitesOf($contents, $path, $compiler->toPhp(...)), $names, $path, $types);
+                } else {
+                    [$analysis, $statements] = $this->analyser->analyseWithAst(SourceFile::fromString($compiler->toPhp($contents), $path));
+                    $scanner = new ReferenceScanner($target, $analysis, $graph, $types, $magic, $spellings, $declared, 'no declaration of this name', $eloquent);
+                    new NodeTraverser($scanner)->traverse($statements);
+                    $inView = $scanner->references();
+                }
             } catch (ParseFailure $failure) {
                 $this->notes[] = sprintf('%s:%d could not be read as PHP, so it was not searched', $path, $failure->startLine);
 
                 continue;
             }
 
-            $scanner = new ReferenceScanner($target, $analysis, $graph, $types, $magic, $spellings, $declared, 'no declaration of this name', $eloquent);
-            new NodeTraverser($scanner)->traverse($statements);
-
-            foreach ($scanner->references() as $reference) {
+            foreach ($inView as $reference) {
                 $found[] = new Reference(
                     path: $reference->path,
                     line: $reference->line,
@@ -229,6 +247,75 @@ final class ReferenceFinder
         }
 
         return $found;
+    }
+
+    /**
+     * The class names a file writes: kept by the index for these bytes, or read now and kept.
+     * They are a fact about the bytes alone, so the same bytes anywhere share them. Under
+     * `--no-sync` a file's bytes need not be the ones indexed, which is why they are hashed here
+     * rather than looked up by path. A Blade view is kept under its own bytes too, apart from
+     * PHP's, so it is compiled only when it changes.
+     *
+     * @param  (Closure(string): string)|null  $compile  turns a view's bytes into the PHP to read
+     * @return array<string, list<array{string, string, int, int, string, string}>>
+     *
+     * @throws ParseFailure
+     */
+    private function nameSitesOf(string $contents, string $path, ?Closure $compile = null): array
+    {
+        $hash = ($compile instanceof Closure ? 'blade:' : '').hash('xxh128', $contents);
+        $sites = $this->index->store->nameSites($hash);
+
+        if ($sites === null) {
+            $php = $compile instanceof Closure ? $compile($contents) : $contents;
+            $sites = $this->analyser->analyse(SourceFile::fromString($php, $path), nameSites: true)->nameSites ?? [];
+            $this->index->store->putNameSites($hash, $sites);
+        }
+
+        return $sites;
+    }
+
+    /**
+     * The references to a class among the names a file writes: each name that resolves to it,
+     * `resolved`, and each global name Laravel aliases to it, `\MailHelper`, which is no more
+     * than `inferred` because the name written is the alias's and renaming the class does not
+     * rewrite it.
+     *
+     * @param  array<string, list<array{string, string, int, int, string, string}>>  $sites  {@see NameSiteCollector::sites()}
+     * @param  list<string>  $names  the folded class name and its aliases: no other site can match
+     * @return list<Reference>
+     */
+    private function namedAt(SymbolRef $target, array $sites, array $names, string $path, TypeResolver $types): array
+    {
+        $found = [];
+
+        foreach (array_unique($names) as $name) {
+            foreach ($sites[$name] ?? [] as [$kind, $written, $line, $column, $snippet, $context]) {
+                [$confidence, $reason] = match (true) {
+                    strcasecmp($written, $target->owner) === 0 => [Confidence::Resolved, $kind === NameSiteCollector::IMPORT ? 'use statement' : 'resolved name'],
+                    $kind === NameSiteCollector::IMPORT => [null, ''],
+                    default => $this->aliasedTo($written, $target->owner, $types),
+                };
+
+                if ($confidence !== null) {
+                    $found[] = new Reference($path, $line, $column, $kind, $confidence, $reason, $snippet, str_replace(NameSiteCollector::PATH, $path, $context));
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * @return array{?Confidence, string}
+     */
+    private function aliasedTo(string $written, string $owner, TypeResolver $types): array
+    {
+        $alias = $types->aliased($written);
+
+        return $alias instanceof ResolvedType && strcasecmp((string) $alias->fqn, $owner) === 0
+            ? [Confidence::weakest($alias->confidence, Confidence::Inferred), $alias->reason]
+            : [null, ''];
     }
 
     /**

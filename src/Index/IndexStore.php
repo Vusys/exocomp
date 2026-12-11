@@ -7,6 +7,7 @@ namespace Vusys\Exocomp\Index;
 use PDO;
 use PDOStatement;
 use RuntimeException;
+use Vusys\Exocomp\Analysis\NameSiteCollector;
 use Vusys\Exocomp\Symbol\Identifier;
 use Vusys\Exocomp\Symbol\SymbolKind;
 
@@ -134,10 +135,47 @@ final class IndexStore
             $name->execute([$hash, $lower]);
         }
 
+        if ($facts->nameSites !== null) {
+            $this->putNameSites($hash, $facts->nameSites);
+        }
+
         $edge = $this->prepare('put_edge', 'INSERT INTO edges (hash, from_fqn, lower_from, kind, to_fqn, lower_to) VALUES (?, ?, ?, ?, ?, ?)');
 
         foreach ($facts->edges as $row) {
             $edge->execute([$hash, $row['from'], Identifier::fold($row['from']), $row['kind'], $row['to'], Identifier::fold($row['to'])]);
+        }
+    }
+
+    /**
+     * The class names a blob writes ({@see NameSiteCollector}), or null when none were kept.
+     *
+     * @return array<string, list<array{string, string, int, int, string, string}>>|null
+     */
+    public function nameSites(string $hash): ?array
+    {
+        $statement = $this->prepare('name_sites', 'SELECT sites FROM name_sites WHERE hash = ?');
+        $statement->execute([$hash]);
+        $sites = $statement->fetchColumn();
+
+        if (! is_string($sites)) {
+            return null;
+        }
+
+        /** @var array<string, list<array{string, string, int, int, string, string}>> */
+        return json_decode($sites, true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @param  array<string, list<array{string, string, int, int, string, string}>>  $sites
+     */
+    public function putNameSites(string $hash, array $sites): void
+    {
+        // Sites whose snippets are not valid UTF-8 are not kept, and the file is parsed whenever
+        // it is asked about, so its answer stays byte for byte what the parse gives.
+        $json = json_encode((object) $sites);
+
+        if (is_string($json)) {
+            $this->prepare('put_name_sites', 'INSERT OR IGNORE INTO name_sites (hash, sites) VALUES (?, ?)')->execute([$hash, $json]);
         }
     }
 

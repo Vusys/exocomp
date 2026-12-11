@@ -47,9 +47,13 @@ final readonly class Analyser
         $this->nameResolver = new NameResolver(null, ['replaceNodes' => false]);
     }
 
-    public function analyse(SourceFile $file): FileAnalysis
+    /**
+     * @param  bool  $nameSites  also keep every class name the file writes, as the index does
+     *                           ({@see NameSiteCollector})
+     */
+    public function analyse(SourceFile $file, bool $nameSites = false): FileAnalysis
     {
-        return $this->analyseWithAst($file)[0];
+        return $this->analyseWithAst($file, $nameSites)[0];
     }
 
     /**
@@ -61,7 +65,7 @@ final readonly class Analyser
      *
      * @return array{FileAnalysis, array<int, Node>}
      */
-    public function analyseWithAst(SourceFile $file): array
+    public function analyseWithAst(SourceFile $file, bool $nameSites = false): array
     {
         if (strlen($file->contents) > self::MAX_BYTES) {
             throw new ParseFailure($file->displayPath, 1, sprintf(
@@ -86,7 +90,8 @@ final readonly class Analyser
         // the same walk — a separate pass for each measured 14% slower over a large corpus.
         $anonymous = new AnonymousClassCollector($file);
         $references = new ReferenceCollector;
-        $statements = new NodeTraverser($this->nameResolver, $anonymous, $references)->traverse($statements);
+        $sites = $nameSites ? new NameSiteCollector($file) : null;
+        $statements = new NodeTraverser($this->nameResolver, $anonymous, $references, ...($sites instanceof NameSiteCollector ? [$sites] : []))->traverse($statements);
 
         $collector = new DeclarationCollector($file);
         $collector->collect($statements);
@@ -99,6 +104,7 @@ final readonly class Analyser
                 $collector->namespaces(),
                 $anonymous->found($collector),
                 $references->names(),
+                $sites?->sites(),
             ),
             $statements,
         ];

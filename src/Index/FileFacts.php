@@ -25,12 +25,14 @@ final readonly class FileFacts
      * @param  list<array{from: string, kind: string, to: string}>  $edges
      * @param  list<string>  $namespaces
      * @param  list<string>  $referencedNames  every name the file mentions, for narrowing searches
+     * @param  array<string, list<array{string, string, int, int, string, string}>>|null  $nameSites  every class name it writes, for answering `references-to` on a class without a parse
      */
     public function __construct(
         public array $symbols,
         public array $edges,
         public array $namespaces,
         public array $referencedNames = [],
+        public ?array $nameSites = null,
     ) {}
 
     public static function from(FileAnalysis $analysis): self
@@ -52,7 +54,7 @@ final readonly class FileFacts
             }
         }
 
-        return new self($symbols, $edges, $analysis->namespaces, $analysis->referencedNames);
+        return new self($symbols, $edges, $analysis->namespaces, $analysis->referencedNames, $analysis->nameSites);
     }
 
     /**

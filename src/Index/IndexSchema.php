@@ -18,7 +18,7 @@ use PDO;
  */
 final class IndexSchema
 {
-    public const int VERSION = 11;
+    public const int VERSION = 12;
 
     public static function apply(PDO $connection): void
     {
@@ -50,6 +50,11 @@ final class IndexSchema
 
             CREATE INDEX IF NOT EXISTS names_lower ON names (lower_name);
             CREATE INDEX IF NOT EXISTS names_hash ON names (hash);
+
+            CREATE TABLE IF NOT EXISTS name_sites (
+                hash TEXT PRIMARY KEY,
+                sites TEXT NOT NULL
+            );
 
             CREATE TABLE IF NOT EXISTS failures (
                 root TEXT NOT NULL,

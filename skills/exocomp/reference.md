@@ -155,6 +155,8 @@ joins. `--format=paths` prints deduplicated file paths, for piping into another 
 | `check [rules.json]` | saved rules against a baseline; exits `1` on anything new |
 | `index` | what the symbol cache holds. `--warm` brings it up to date now, and `--vendor` includes dependencies |
 
+`references-to` on a class is answered from the class names the index keeps for each file, so it costs a second or two even for a model every file names. On a member, `references-to` and `callers-of` read each file that mentions the name and type its receivers, which costs more the more code those files hold.
+
 `references-to` and `callers-of` stop opening files after 60 seconds (`--time-limit N`, `0` for none) and
 answer with what they found. The header then says `incomplete, N files not searched` and a note repeats it,
 so treat the answer as a lower bound. On a terminal they draw a progress line on stderr. Piped, they print

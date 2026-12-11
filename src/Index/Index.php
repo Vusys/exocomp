@@ -69,7 +69,7 @@ final class Index
     }
 
     /** The source files whose behaviour decides what an index holds. */
-    private const array EXTRACTORS = ['Analysis/*.php', 'Index/*.php', 'Inference/DocBlockTypes.php'];
+    private const array EXTRACTORS = ['Analysis/*.php', 'Index/*.php', 'Inference/DocBlockTypes.php', 'Framework/Laravel/BladeSource.php'];
 
     private static ?string $extractorStamp = null;
 

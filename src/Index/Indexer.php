@@ -115,7 +115,7 @@ final readonly class Indexer
                 }
 
                 try {
-                    $facts = FileFacts::from($this->analyser->analyse(SourceFile::fromPath($file->getPathname(), $path)));
+                    $facts = FileFacts::from($this->analyser->analyse(SourceFile::fromPath($file->getPathname(), $path), nameSites: true));
                 } catch (ParseFailure $failure) {
                     $failures[] = sprintf('%s:%d  %s', $failure->path, $failure->startLine, $failure->getMessage());
                     $this->store->putFailure($project->root, $path, $mtime, $size, $failure->startLine, $failure->getMessage());
