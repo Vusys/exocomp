@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - **A function call spelled like a class is no longer a reference to it** (#141). In Bagisto, `core()` called inside `namespace Webkul\Core` resolves to `Webkul\Core\core`, which differs from the class `Webkul\Core\Core` only in case, so `references-to 'Webkul\Core\Core'` listed four calls to the helper as `resolved` references to the class, and a rename would have rewritten them. Function and constant names are no longer matched against a class.
+- **`graph` and `reaches` no longer parse every file that names a model for each model event they cross** (#141). A `$invoice->save()` is an `eloquent.updated: App\Models\Invoice` event, and its listeners were looked for by parsing every file mentioning `Invoice`, 746 in Invoice Ninja, once per event and model: `graph 'App\Services\Invoice\MarkPaid::run' --depth 1` spent 28 s of its 45 s there. Only a file that could register a listener is parsed now: one in a `Listeners` directory, or one that writes `listen` or `subscribe`, which is how every registration is made. Loading a class also read its whole docblock again for each property and method, which for a framework class with hundreds of `@method` lines was most of the cost of loading it. `graph … MarkPaid::run --depth 1` takes 7.6 s, and the four-step `reaches 'App\Http\Controllers\InvoiceController::store' 'App\Services\Invoice\MarkPaid::run'` 17 s where it took 104 s, with the same answers. Indexing Invoice Ninja is about 7% faster.
 
 ## [0.13.0] - 2026-12-11
 
