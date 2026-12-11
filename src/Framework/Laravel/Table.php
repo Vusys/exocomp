@@ -17,7 +17,7 @@ final class Table
     /** @var array<string, Column> */
     public array $columns = [];
 
-    /** @var list<array{kind: string, columns: list<string>, path: string, line: int, name?: string}> */
+    /** @var list<array{kind: string, columns: list<string>, path: string, line: int, name?: string, references?: string}> */
     public array $indexes = [];
 
     /** @var list<array{reason: string, path: string, line: int}> */

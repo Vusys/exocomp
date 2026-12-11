@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`schema` no longer replays a migration the schema dump already contains** (#170). `schema:dump` writes the migrations it covers into the dump's own `migrations` table, and Laravel runs only the others on top of it; exocomp replayed them all, so every index they declare appeared twice, at the migration rather than the dump. Invoice Ninja's `schema invoices` listed 20 indexes where the dump has 12. The `INSERT INTO migrations` rows of each dump are now read and those migrations skipped, and the note says how many: "then 65 migrations, skipping the 256 the dumps record as run".
+- **A foreign key in a schema dump is listed on its own column** (#170). ``CONSTRAINT … FOREIGN KEY (`client_id`) REFERENCES `clients` (`id`)`` was `foreign  id`, the referenced column, so all three of Invoice Ninja's `invoices` keys read `foreign  id`. It is now `foreign  client_id  (→ clients.id)`, with `"references":"clients.id"` in `--json`. A constraint of another form, such as a `CHECK`, was listed as a foreign key on whatever column it ended with; it, and the keys and indexes a PostgreSQL dump adds after the table with `ALTER TABLE` and `CREATE INDEX`, are now listed as not read.
+
 ## [0.12.0] - 2026-12-10
 
 ### Fixed

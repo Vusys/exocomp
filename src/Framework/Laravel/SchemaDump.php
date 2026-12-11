@@ -38,10 +38,30 @@ final class SchemaDump
         $lines = explode("\n", $contents);
         $current = null;
         $line = 0;
+        $altering = null;
 
         foreach ($lines as $text) {
             $line++;
             $trimmed = trim($text);
+
+            // A PostgreSQL dump adds keys and indexes after the table, in `ALTER TABLE ONLY x
+            // ADD CONSTRAINT …` and `CREATE INDEX … ON x …`. They are not parsed, so each is
+            // said to be not read, on the table it changes, rather than silently missing.
+            if (preg_match('/^ALTER TABLE\s+(?:ONLY\s+)?([^\s;]+)/i', $trimmed, $altered) === 1) {
+                $altering = [self::unqualified($altered[1]), $line];
+            }
+
+            if ($altering !== null && stripos($trimmed, 'ADD CONSTRAINT') !== false && isset($tables[$altering[0]])) {
+                $tables[$altering[0]]->unread[] = ['reason' => 'a key the dump adds with ALTER TABLE, which this reader does not parse', 'path' => $path, 'line' => $altering[1]];
+            }
+
+            if (preg_match('/^CREATE\s+(?:UNIQUE\s+)?INDEX\s.*?\sON\s+(?:ONLY\s+)?([^\s(]+)/i', $trimmed, $indexed) === 1 && isset($tables[self::unqualified($indexed[1])])) {
+                $tables[self::unqualified($indexed[1])]->unread[] = ['reason' => 'an index the dump creates outside CREATE TABLE, which this reader does not parse', 'path' => $path, 'line' => $line];
+            }
+
+            if (str_ends_with($trimmed, ';')) {
+                $altering = null;
+            }
 
             if ($current instanceof Table) {
                 if (str_starts_with($trimmed, ')')) {
@@ -64,6 +84,28 @@ final class SchemaDump
         }
 
         return $tables;
+    }
+
+    /**
+     * The migrations a dump records as already run: the rows of its own `migrations` table,
+     * which `schema:dump` appends so that the migrator, having loaded the dump, runs only the
+     * migrations after it. Read from `INSERT INTO migrations …` statements, whatever the dialect
+     * quotes the name with.
+     *
+     * @return list<string>
+     */
+    public static function recordedMigrations(string $absolute): array
+    {
+        $contents = is_file($absolute) ? file_get_contents($absolute) : false;
+
+        if ($contents === false) {
+            return [];
+        }
+
+        preg_match_all('/^INSERT INTO\s+[`"]?(?:\w+[`"]?\.[`"]?)?migrations[`"]?[^;]*;/ims', $contents, $statements);
+        preg_match_all("/'([^']+)'/", implode("\n", $statements[0]), $names);
+
+        return array_values(array_unique($names[1]));
     }
 
     /**
@@ -94,12 +136,19 @@ final class SchemaDump
             return null;
         }
 
-        $name = trim($matches[1], '`"[]');
+        return self::unqualified($matches[1]);
+    }
+
+    /**
+     * `public.users` in a PostgreSQL dump names the same table as `users` does everywhere else
+     * in the project, and the schema qualifier would only make lookups miss.
+     */
+    private static function unqualified(string $name): string
+    {
+        $name = trim($name, '`"[]');
         $dot = strrpos($name, '.');
 
-        // `public.users` in a PostgreSQL dump names the same table as `users` does everywhere
-        // else in the project, and the schema qualifier would only make lookups miss.
-        return $dot === false ? $name : substr($name, $dot + 1);
+        return $dot === false ? $name : trim(substr($name, $dot + 1), '`"[]');
     }
 
     private static function readMember(Table $table, string $line, string $path, int $number): void
@@ -111,6 +160,28 @@ final class SchemaDump
         }
 
         $index = self::indexKind($line);
+
+        // `CONSTRAINT x FOREIGN KEY (`owner_id`) REFERENCES `owners` (`id`)`: the key is on its
+        // own columns, which the first parentheses name, not the last. A constraint of any
+        // other form (a CHECK, or a spelling this does not parse) is said to be not read rather
+        // than listed against whatever column it happens to end with.
+        if ($index === 'constraint') {
+            if (preg_match('/FOREIGN KEY\s*\(([^)]*)\)\s*REFERENCES\s+([`"\w.]+)\s*\(([^)]*)\)/i', $line, $foreign) !== 1) {
+                $table->unread[] = ['reason' => 'a constraint this reader does not parse: '.$line, 'path' => $path, 'line' => $number];
+
+                return;
+            }
+
+            $table->indexes[] = [
+                'kind' => 'foreign',
+                'columns' => self::names($foreign[1]),
+                'path' => $path,
+                'line' => $number,
+                'references' => trim($foreign[2], '`"').'.'.implode(',', self::names($foreign[3])),
+            ];
+
+            return;
+        }
 
         if ($index !== null) {
             $table->indexes[] = ['kind' => $index, 'columns' => self::quotedNames($line), 'path' => $path, 'line' => $number];
@@ -134,9 +205,19 @@ final class SchemaDump
             (bool) preg_match('/^UNIQUE (KEY|INDEX)/i', $line) => 'unique',
             (bool) preg_match('/^(KEY|INDEX)\s/i', $line) => 'index',
             (bool) preg_match('/^FULLTEXT/i', $line) => 'fulltext',
-            (bool) preg_match('/^(CONSTRAINT|FOREIGN KEY)/i', $line) => 'foreign',
+            (bool) preg_match('/^(CONSTRAINT|FOREIGN KEY)/i', $line) => 'constraint',
             default => null,
         };
+    }
+
+    /**
+     * The column names in a parenthesised list: `` `a`,`b` `` or `a, b`.
+     *
+     * @return list<string>
+     */
+    private static function names(string $list): array
+    {
+        return array_values(array_filter(array_map(static fn (string $name): string => trim($name, " \t`\"[]"), explode(',', $list)), static fn (string $name): bool => $name !== ''));
     }
 
     /**
