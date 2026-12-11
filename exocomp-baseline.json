@@ -2,22 +2,6 @@
     "waived": [
         {
             "rule": "hand-written-plural",
-            "file": "src/Console/Command/BindingsCommand.php",
-            "context": "Vusys\\Exocomp\\Console\\Command\\BindingsCommand::answer",
-            "code": "$reader->providersRead() === 1 ? '' : 's'",
-            "shape": "$reader->providersRead() === 1 ? '' : 's'",
-            "count": 2
-        },
-        {
-            "rule": "hand-written-plural",
-            "file": "src/Console/Command/BindingsCommand.php",
-            "context": "Vusys\\Exocomp\\Console\\Command\\BindingsCommand::answer",
-            "code": "count($bindings) === 1 ? '' : 's'",
-            "shape": "count($bindings) === 1 ? '' : 's'",
-            "count": 1
-        },
-        {
-            "rule": "hand-written-plural",
             "file": "src/Console/Command/CheckCommand.php",
             "context": "Vusys\\Exocomp\\Console\\Command\\CheckCommand::answer",
             "code": "$stale === 1 ? '' : 's'",
@@ -102,14 +86,6 @@
             "context": "Vusys\\Exocomp\\Console\\Command\\LocateCommand::several",
             "code": "$total === 1 ? '' : 's'",
             "shape": "$total === 1 ? '' : 's'",
-            "count": 1
-        },
-        {
-            "rule": "hand-written-plural",
-            "file": "src/Console/Command/MorphMapCommand.php",
-            "context": "Vusys\\Exocomp\\Console\\Command\\MorphMapCommand::answer",
-            "code": "$reader->providersRead() === 1 ? '' : 's'",
-            "shape": "$reader->providersRead() === 1 ? '' : 's'",
             "count": 1
         },
         {

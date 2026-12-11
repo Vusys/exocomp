@@ -33,6 +33,7 @@ final class SymbolGraph
         private readonly IndexStore $store,
         private readonly string $root,
         private readonly ?Freshness $freshness = null,
+        private readonly ?Ancestry $ancestry = null,
     ) {}
 
     /**
@@ -173,6 +174,29 @@ final class SymbolGraph
     }
 
     /**
+     * The indexed classes whose ancestry, followed along these edge kinds, runs into a class
+     * that cannot be read, by that class: whether any of them is a subclass, an implementor or a
+     * user of something could not be decided.
+     *
+     * @param  list<string>  $kinds
+     * @return array<string, list<SymbolRecord>>
+     */
+    public function unreadableAncestors(array $kinds): array
+    {
+        $found = [];
+
+        foreach ($this->ancestry?->unreadable() ?? [] as $name) {
+            $records = $this->closure($name, $kinds, $kinds);
+
+            if ($records !== []) {
+                $found[$name] = $records;
+            }
+        }
+
+        return $found;
+    }
+
+    /**
      * Breadth-first closure downwards through the hierarchy.
      *
      * `$seed` names the edge kinds that reach the first generation; `$follow` names the ones
@@ -207,6 +231,17 @@ final class SymbolGraph
                     $visited[$key] = true;
                     $found[$key] = $record;
                     $queue[] = [$record->fqn, $follow];
+                }
+
+                // A class the index does not hold is walked through, not listed: `User` is a
+                // subclass of `Model` because `Authenticatable`, in `vendor/`, is one.
+                foreach ($this->ancestry?->childrenOf($current, $kind) ?? [] as $through) {
+                    $key = Identifier::fold($through);
+
+                    if (! isset($visited[$key])) {
+                        $visited[$key] = true;
+                        $queue[] = [$through, $follow];
+                    }
                 }
             }
         }
@@ -329,7 +364,14 @@ final class SymbolGraph
                 $found[$current] = $via;
             }
 
-            foreach ($this->store->edgesFrom($this->root, $current) as $edge) {
+            $edges = $this->store->edgesFrom($this->root, $current);
+
+            // Past the last indexed class, the chain goes on through what Composer places.
+            if ($edges === [] && $this->ancestry instanceof Ancestry && ! $this->classLike($current) instanceof SymbolRecord) {
+                $edges = $this->ancestry->parentsOf($current);
+            }
+
+            foreach ($edges as $edge) {
                 $next = Identifier::fold($edge['to']);
 
                 if (isset($seen[$next])) {
@@ -555,6 +597,7 @@ final class SymbolGraph
         $this->memoisedAncestors = [];
         $this->memoisedMembers = [];
         $this->memoisedMembersOf = [];
+        $this->ancestry?->forget();
     }
 
     private function slot(SymbolRecord $record): string

@@ -11,6 +11,7 @@ use Vusys\Exocomp\Analysis\Analyser;
 use Vusys\Exocomp\Analysis\LiteralValue;
 use Vusys\Exocomp\Index\SymbolGraph;
 use Vusys\Exocomp\Index\SymbolRecord;
+use Vusys\Exocomp\Output\Counted;
 use Vusys\Exocomp\Project\ClassSource;
 use Vusys\Exocomp\Project\LoadedClass;
 use Vusys\Exocomp\Symbol\Confidence;
@@ -48,6 +49,9 @@ final class ContainerReader
     private array $notes = [];
 
     private int $providersRead = 0;
+
+    /** @var list<string> */
+    private array $unread = [];
 
     public function __construct(
         private readonly SymbolGraph $graph,
@@ -107,6 +111,17 @@ final class ContainerReader
     public function providersRead(): int
     {
         return $this->providersRead;
+    }
+
+    /**
+     * The classes that may be service providers but were not read, because their ancestry could
+     * not be followed: a "none" is then not the whole story.
+     *
+     * @return list<string>
+     */
+    public function unread(): array
+    {
+        return $this->unread;
     }
 
     /**
@@ -217,6 +232,28 @@ final class ContainerReader
 
         if ($found === []) {
             $this->notes[] = 'no class in the indexed source roots extends '.LaravelProfile::SERVICE_PROVIDER;
+        }
+
+        // A provider is found by its ancestry, through `vendor/` as well (#128). One whose
+        // ancestry runs into a class that cannot be read may be a provider all the same.
+        $listed = array_fill_keys(array_map(static fn (SymbolRecord $record): string => strtolower($record->fqn), $found), true);
+
+        foreach ($this->graph->unreadableAncestors(['extends']) as $name => $records) {
+            foreach ($records as $record) {
+                if (str_ends_with($record->fqn, 'Provider') && ! isset($listed[strtolower($record->fqn)])) {
+                    $this->unread[] = sprintf('%s (%s cannot be read)', $record->fqn, $name);
+                }
+            }
+        }
+
+        if ($this->unread !== []) {
+            $this->notes[] = sprintf(
+                '%s not read, because %s ancestry runs into a class that is not indexed, built in, an alias, or anywhere Composer would place it, so whether %s a service provider is not known: %s',
+                Counted::of(count($this->unread), 'possible service provider'),
+                count($this->unread) === 1 ? 'its' : 'their',
+                count($this->unread) === 1 ? 'it is' : 'they are',
+                implode(', ', $this->unread),
+            );
         }
 
         return $found;

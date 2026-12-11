@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A class's ancestry is followed through `vendor/` without indexing it** (#129, #128). `App\Models\User extends Authenticatable`, which extends `Model` in `vendor/`, so with only the source roots indexed `subclasses 'Illuminate\Database\Eloquent\Model'` left `User` out, `subclasses 'Filament\Widgets\Widget'` found 1 of filament-demo's 20 widgets, and `implementors 'Filament\Schemas\Contracts\HasSchemas'` found none, all exit 0 or 1 with nothing to say a level had not been walked. Each class a project class extends, implements or uses that the index does not hold is now placed through Composer's autoload map and its file read for its own parents, and so on up; a PHP built-in is read by reflection, and a Laravel class alias (`class Foo extends \Eloquent`, #165) is followed to the class it names. The files read are kept in the cache and read again when they change; `index --warm` reads them, so the first question does not pay for it (about 4 s on Invoice Ninja's 200, 1.5 s on Coolify's). In filament-demo, `Widget` has 20 subclasses, `Filament\Pages\Page` 48 where it had 1, and `HasSchemas` 82 implementors; among `Model`'s subclasses, Coolify gains `User` and `PersonalAccessToken`, FreeScout `User` and `ActivityLog`, Invoice Ninja five models (`User`, `ClientContact`, `CompanyUser`, …) and Snipe-IT three. `implementors` and the other two also take a built-in name, such as `Throwable`.
+  - The service providers `bindings`, `morph-map` and the provider readers find include those extending a dependency's provider (#128): Filament's `PanelProvider` subclasses, Coolify's `HorizonServiceProvider`, whose two `JobRepository` bindings were missing (7 bindings from 8 providers, where it read 4), and Snipe-IT's `SnipeTranslationServiceProvider`, so `facade 'Lang::get'` is `SnipeTranslator::get()` without `--vendor` (#150), and Invoice Ninja's `Lang::replace` is `NinjaTranslator::replace()`.
+  - `--receiver-implements` and `--receiver-extends` in `query` and `check` follow the same chain.
+  - A chain that cannot be followed, because a class is not indexed, not built in, not an alias and not where Composer would place it (a package that is not installed, or one with its own autoloader), is no longer silent. `subclasses`, `implementors` and `traits-users` of a class outside the application list the project classes whose chain stops there under "not decided", and a "none" exits 3. `bindings` and `morph-map` name a possible provider they could not read for that reason, and a "none" exits 3. "1 service provider were read" now reads "1 service provider read".
+
 ## [0.12.0] - 2026-12-10
 
 ### Fixed

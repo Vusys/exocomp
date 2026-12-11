@@ -1111,8 +1111,11 @@ final class ModelReader
 
     private function readTraits(LoadedClass $own): void
     {
+        // `Model`'s own traits are every model's, and say nothing about this one.
+        $framework = array_change_key_case($this->graph->ancestorsOf(LaravelProfile::MODEL));
+
         foreach ($this->graph->ancestorsOf($own->fqn) as $ancestor => $origin) {
-            if ($origin !== MemberOrigin::Trait_) {
+            if ($origin !== MemberOrigin::Trait_ || isset($framework[strtolower($ancestor)])) {
                 continue;
             }
 

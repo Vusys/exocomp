@@ -11,6 +11,7 @@ use Vusys\Exocomp\Console\CommandContext;
 use Vusys\Exocomp\Console\IndexedFrameworkCommand;
 use Vusys\Exocomp\Framework\Laravel\Binding;
 use Vusys\Exocomp\Output\Address;
+use Vusys\Exocomp\Output\Counted;
 use Vusys\Exocomp\Output\Result;
 use Vusys\Exocomp\Output\Row;
 use Vusys\Exocomp\Output\Section;
@@ -51,12 +52,18 @@ final class MorphMapCommand extends IndexedFrameworkCommand
         }
 
         if ($entries === []) {
-            throw new SymbolNotFound($needle ?? 'morph map', sprintf(
-                '%d service provider%s were read and no morph map %s',
-                $reader->providersRead(),
-                $reader->providersRead() === 1 ? '' : 's',
+            $none = sprintf(
+                '%s read and no morph map %s',
+                Counted::of($reader->providersRead(), 'service provider'),
                 $needle === null ? 'is registered' : sprintf('entry matches "%s"', $needle),
-            ));
+            );
+
+            // A provider that may have been missed makes "none" a gap rather than an answer.
+            if ($reader->unread() !== []) {
+                return new Result(header: $none, notes: [...$notes, ...$reader->notes(), ...$context->notes()], found: false, complete: false);
+            }
+
+            throw new SymbolNotFound($needle ?? 'morph map', $none);
         }
 
         $width = Address::width(array_map(

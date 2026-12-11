@@ -12,6 +12,7 @@ use Vusys\Exocomp\Console\IndexedFrameworkCommand;
 use Vusys\Exocomp\Framework\Laravel\Binding;
 use Vusys\Exocomp\Framework\Laravel\ContainerReader;
 use Vusys\Exocomp\Output\Address;
+use Vusys\Exocomp\Output\Counted;
 use Vusys\Exocomp\Output\Result;
 use Vusys\Exocomp\Output\Row;
 use Vusys\Exocomp\Output\Section;
@@ -50,24 +51,24 @@ final class BindingsCommand extends IndexedFrameworkCommand
         $declined = $this->filter($reader->declined(), $filter);
 
         if ($bindings === [] && $declined === []) {
-            throw new SymbolNotFound($filter ?? 'bindings', sprintf(
-                '%d service provider%s were read and %s',
-                $reader->providersRead(),
-                $reader->providersRead() === 1 ? '' : 's',
+            $none = sprintf(
+                '%s read and %s',
+                Counted::of($reader->providersRead(), 'service provider'),
                 $filter === null ? 'none of them binds anything' : sprintf('none of them binds anything matching "%s"', $filter),
-            ));
+            );
+
+            // A provider that may have been missed makes "none" a gap rather than an answer.
+            if ($reader->unread() !== []) {
+                return new Result(header: $none, notes: [...$notes, ...$reader->notes(), ...$context->notes()], found: false, complete: false);
+            }
+
+            throw new SymbolNotFound($filter ?? 'bindings', $none);
         }
 
         [$kept, $elided] = $context->budget->apply($this->rows($bindings, $reader));
 
         return new Result(
-            header: sprintf(
-                '%d binding%s, %d service provider%s read',
-                count($bindings),
-                count($bindings) === 1 ? '' : 's',
-                $reader->providersRead(),
-                $reader->providersRead() === 1 ? '' : 's',
-            ),
+            header: sprintf('%s, %s read', Counted::of(count($bindings), 'binding'), Counted::of($reader->providersRead(), 'service provider')),
             sections: [new Section('', $kept)],
             unresolvedTitle: 'registered, but the concrete class is not readable',
             unresolved: $this->rows($declined, $reader, withNote: false),
