@@ -50,7 +50,7 @@ final class KeptNameSitesTest extends TestCase
      */
     public function test_an_alias_registered_after_indexing_changes_the_answer_of_an_unchanged_file(): void
     {
-        $this->project(['app/Jobs/SendReply.php' => self::SEND_REPLY]);
+        $project = $this->project(['app/Jobs/SendReply.php' => self::SEND_REPLY]);
         $this->exocomp(['index', '--warm']);
 
         $this->assertSame(
@@ -58,7 +58,7 @@ final class KeptNameSitesTest extends TestCase
             $this->sites($this->exocomp(['references-to', 'App\Misc\Mail', '--json'])),
         );
 
-        $this->project->write('config/app.php', "<?php\nreturn ['aliases' => ['MailHelper' => App\\Misc\\Mail::class]];\n");
+        $project->write('config/app.php', "<?php\nreturn ['aliases' => ['MailHelper' => App\\Misc\\Mail::class]];\n");
 
         $this->assertSame(
             [['App\Jobs', 3, 'import', 'resolved'], ['App\Jobs\SendReply::handle', 6, 'name', 'resolved'], ['App\Jobs\SendReply::handle', 8, 'name', 'inferred']],
@@ -72,9 +72,9 @@ final class KeptNameSitesTest extends TestCase
      */
     public function test_a_file_edited_after_indexing_is_answered_from_its_new_bytes(): void
     {
-        $this->project(['app/Jobs/SendReply.php' => self::SEND_REPLY]);
+        $project = $this->project(['app/Jobs/SendReply.php' => self::SEND_REPLY]);
         $this->exocomp(['index', '--warm']);
-        $this->project->write('app/Jobs/SendReply.php', str_replace('): void', '): Mail', self::SEND_REPLY));
+        $project->write('app/Jobs/SendReply.php', str_replace('): void', '): Mail', self::SEND_REPLY));
 
         $this->assertSame(
             [['App\Jobs', 3, 'import', 'resolved'], ['App\Jobs\SendReply::handle', 6, 'name', 'resolved'], ['App\Jobs\SendReply::handle', 6, 'name', 'resolved']],
@@ -118,9 +118,9 @@ final class KeptNameSitesTest extends TestCase
     /**
      * @param  array<string, string>  $files
      */
-    private function project(array $files): void
+    private function project(array $files): TemporaryProject
     {
-        $this->project = TemporaryProject::withFiles([
+        return $this->project = TemporaryProject::withFiles([
             'composer.json' => '{"name":"x/repro","autoload":{"psr-4":{"App\\\\":"app/"}},"autoload-dev":{"classmap":["routes/"]}}',
             'vendor/composer/autoload_psr4.php' => self::PSR4,
             'app/Misc/Mail.php' => "<?php\nnamespace App\\Misc;\nclass Mail\n{\n    public static function setMailDriver(\$mail): void {}\n}\n",
