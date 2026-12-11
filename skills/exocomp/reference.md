@@ -350,7 +350,8 @@ only for some models (`created` from `save()`) is `inferred`. A mass update such
 
 **An authorization check runs its policy.** `$this->authorize('update', $order)`, `Gate::allows(…)`,
 `Gate::authorize(…)` and `$user->can(…)` continue into the policy for the class they check: its `before()`
-where it has one, then the method the ability names (`forceDelete` for `force-delete`):
+where it has one, then the method the ability names (`forceDelete` for `force-delete`), whether the policy
+declares it or inherits it from a parent policy or a trait:
 
 ```console
 $ exocomp reaches 'App\Http\Controllers\AuthorizedActions::updateOrder' 'App\Policies\OrderPolicy::update'
@@ -361,7 +362,9 @@ app/Http/Controllers/AuthorizedActions.php:20:9  authorizes  →  App\Policies\O
 A policy registered in `$policies`, with `Gate::policy()` or by `#[UsePolicy]` is as sure as the check. One
 found only by Laravel's naming convention (`App\Policies\OrderPolicy`) is `inferred`. A check whose ability
 is not a literal, whose subject's type is unknown, or that finds no policy method is listed as not followed,
-with the reason. It is never a "no".
+with the reason. It is never a "no". So is `$this->authorize($order)` with no ability: Laravel guesses the
+ability from the controller method's name (`edit` is `update`, through `resourceAbilityMap()`), which is not
+modelled, so a "no path" past it exits 3.
 
 **A route runs its middleware first.** A walk from `route:…` starts at each middleware's `handle()` as well as
 at the controller. The middleware comes from global middleware, the route's own middleware and its groups,

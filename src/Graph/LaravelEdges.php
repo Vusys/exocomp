@@ -294,13 +294,17 @@ final class LaravelEdges
         $edges = [];
 
         foreach (['before', $method] as $entry) {
-            if (! $loaded->node->getMethod($entry) instanceof Node\Stmt\ClassMethod) {
+            // The gate calls the method on the policy, so one a parent policy or a trait
+            // declares runs just as one the policy declares itself.
+            $declarer = array_find($this->source->withAncestors($loaded->fqn), static fn (LoadedClass $ancestor): bool => $ancestor->node->getMethod($entry) instanceof Node\Stmt\ClassMethod);
+
+            if (! $declarer instanceof LoadedClass) {
                 continue;
             }
 
             $edges[] = new Edge(
                 from: $from,
-                to: $loaded->fqn.'::'.$entry,
+                to: $declarer->fqn.'::'.$entry,
                 kind: 'authorizes',
                 path: $call->path,
                 line: $call->line,

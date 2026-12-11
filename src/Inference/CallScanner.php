@@ -214,6 +214,13 @@ final class CallScanner extends NodeVisitorAbstract
         $ability = $at === null ? null : ($args[$at] ?? null);
         $subject = $at === null ? null : ($args[$at + 1] ?? null);
 
+        // `$this->authorize($asset)`: what is not a string is the argument, and Laravel's
+        // AuthorizesRequests guesses the ability from the calling method (`edit` is `update`).
+        // ponytail: not modelled; resourceAbilityMap() and the caller's name would decide it.
+        if (! $facade && in_array(strtolower($method), ['authorize', 'authorizeforuser'], true) && $ability instanceof Node\Arg && ! $subject instanceof Node\Arg && ! $ability->value instanceof Node\Scalar\String_ && ! $ability->unpack) {
+            return new GateCheck(null, null, Confidence::Textual, 'an authorization check that names no ability, so Laravel guesses it from the calling method\'s name; which policy method runs is not followed');
+        }
+
         // With nothing to check against, an ability is a gate defined by name, not a policy.
         if (! $ability instanceof Node\Arg || ! $subject instanceof Node\Arg) {
             return null;
