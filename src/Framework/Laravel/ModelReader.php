@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Vusys\Exocomp\Framework\Laravel;
 
+use PhpParser\Comment\Doc;
 use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\MethodCall;
@@ -381,7 +382,17 @@ final class ModelReader
             $call = $this->returnedRelation($method) ?? $this->declaredRelation($method);
 
             if (! $call instanceof MethodCall) {
-                $this->recordDerivedRelation($class, $method, $name);
+                $built = $this->builtOn($method);
+
+                if ($built === null) {
+                    $this->recordDerivedRelation($class, $method, $name);
+                    $this->recordDocumentedRelation($class, $method, $name);
+
+                    continue;
+                }
+
+                $this->claimed['relation:'.strtolower($name)] = true;
+                $this->recordRelation($class, $name, $built[0], $method->getStartLine(), 'built on '.$built[1].'()');
 
                 continue;
             }
@@ -389,6 +400,43 @@ final class ModelReader
             $this->claimed['relation:'.strtolower($name)] = true;
             $this->recordRelation($class, $name, $call, $method->getStartLine());
         }
+    }
+
+    /**
+     * A relation built on another: `return $this->logs()->where(…)`, where `logs()` is a
+     * relation of the model. Narrowing a relation keeps its kind and its related class, so the
+     * method is that relation, return type or not. A base that is not a relation, or that this
+     * reader cannot see, makes nothing of the method.
+     *
+     * @return ?array{MethodCall, string} the factory call the base relation makes, and the base's name
+     */
+    private function builtOn(Node\Stmt\ClassMethod $method, int $depth = 0): ?array
+    {
+        $base = $this->returnedThisCall($method);
+
+        if (! $base instanceof MethodCall || ! $base->name instanceof Node\Identifier || $base->args !== [] || $depth > 4) {
+            return null;
+        }
+
+        $name = $base->name->toString();
+
+        if (strcasecmp($name, $method->name->toString()) === 0) {
+            return null;
+        }
+
+        foreach ($this->source->withAncestors($this->modelFqn) as $ancestor) {
+            $declared = $ancestor->node->getMethod($name);
+
+            if (! $declared instanceof Node\Stmt\ClassMethod) {
+                continue;
+            }
+
+            $call = $this->returnedRelation($declared) ?? $this->declaredRelation($declared) ?? $this->builtOn($declared, $depth + 1)[0] ?? null;
+
+            return $call instanceof MethodCall ? [$call, $name] : null;
+        }
+
+        return null;
     }
 
     /**
@@ -498,6 +546,42 @@ final class ModelReader
     }
 
     /**
+     * A method with no return type whose relation could not be read, but whose docblock says
+     * it returns one: `@return Relation` above `return $this->assetlog()->where(…)`, where
+     * `assetlog()` is out of reach. A docblock is a claim, not code, so it does not make a
+     * relation; it does make the method one this reader could not read, and says so.
+     */
+    private function recordDocumentedRelation(LoadedClass $class, Node\Stmt\ClassMethod $method, string $name): void
+    {
+        $doc = $method->getDocComment();
+
+        // Only the shape of one built on another: a stale `@return Relation` above a count is not a relation.
+        if ($method->getReturnType() !== null || ! $doc instanceof Doc || ! $this->returnedThisCall($method) instanceof MethodCall || isset($this->claimed['relation:'.strtolower($name)])) {
+            return;
+        }
+
+        $return = $this->docblocks->read($doc->getText())['return'];
+        $short = $return === null ? '' : ltrim((string) strrchr('\\'.$return, '\\'), '\\');
+
+        if (! in_array(strtolower($short), [...self::RELATIONS, 'relation', 'hasoneormany', 'morphoneormany'], true)) {
+            return;
+        }
+
+        $this->claimed['relation:'.strtolower($name)] = true;
+
+        $this->declined[] = new ModelFact(
+            'relation',
+            $name,
+            lcfirst($short),
+            Confidence::Textual,
+            $class->path,
+            $method->getStartLine(),
+            'its docblock says it returns '.$short.', but no relation it is built on could be read, so the related class is not read',
+            $class->fqn,
+        );
+    }
+
+    /**
      * A relation of a class the framework does not ship: a package's `BitemporalMany extends
      * HasMany`, built by a factory of its own. What makes it a relation is its ancestry, so that
      * is checked rather than assumed from the name. Its target is passed to a factory this
@@ -569,7 +653,7 @@ final class ModelReader
         return array_any($method->params, fn (Param $param): bool => ! $param->default instanceof Expr && ! $param->variadic);
     }
 
-    private function recordRelation(LoadedClass $class, string $name, MethodCall $call, int $line): void
+    private function recordRelation(LoadedClass $class, string $name, MethodCall $call, int $line, ?string $builtOn = null): void
     {
         $kind = $call->name instanceof Node\Identifier ? $call->name->toString() : 'relation';
         $arguments = Analyser::arguments($call);
@@ -610,10 +694,10 @@ final class ModelReader
             'relation',
             $name,
             $kind.'  '.$target,
-            $literal ? Confidence::Resolved : Confidence::Inferred,
+            $literal && $builtOn === null ? Confidence::Resolved : Confidence::Inferred,
             $class->path,
             $line,
-            $literal ? null : 'named by a string rather than ::class',
+            $builtOn ?? ($literal ? null : 'named by a string rather than ::class'),
             $class->fqn,
         );
     }
