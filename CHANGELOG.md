@@ -9,8 +9,13 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - **`references-to` on a class answers from the index instead of parsing every file that names it** (#141). A question about a busy class cost more than indexing the whole application, every time it was asked: Coolify's `references-to 'App\Models\Server'` parsed the 1,321 files mentioning `Server` (11 s) and tracked the type of every variable in them (10 s), although a class is found by its name alone, and took 25 s. Indexing now also keeps, for each file, every class name it writes, resolved, with its line, column, snippet and enclosing declaration, and the question is answered by matching those: `Server` takes 3 s the first time and 1.2 s after that, `App\Models\User` 1.7 s where it took 20 s, Invoice Ninja's `App\Models\Invoice` 1.5 s where it took 22 s, and Snipe-IT's `App\Models\Asset` 2 s where it took 15 s, with the same records, notes and exit codes. A file whose bytes are not the ones indexed (under `--no-sync`) and a Blade view are parsed when asked about, and their names kept for next time. A Laravel alias of the class is matched when the question is asked, so one registered after indexing is found. Indexing takes about 5–9% longer and the cache about 30% more space; the cache is rebuilt once.
-- **A function call spelled like a class is no longer a reference to it** (#141). In Bagisto, `core()` called inside `namespace Webkul\Core` resolves to `Webkul\Core\core`, which differs from the class `Webkul\Core\Core` only in case, so `references-to 'Webkul\Core\Core'` listed four calls to the helper as `resolved` references to the class, and a rename would have rewritten them. Function and constant names are no longer matched against a class.
 - **`references-to` on a function no longer types the variables of every file it reads** (#141): a function is found by its name, as a class is.
+
+### Fixed
+
+- **A function call spelled like a class is no longer a reference to it** (#141). In Bagisto, `core()` called inside `namespace Webkul\Core` resolves to `Webkul\Core\core`, which differs from the class `Webkul\Core\Core` only in case, so `references-to 'Webkul\Core\Core'` listed four calls to the helper as `resolved` references to the class, and a rename would have rewritten them. Function and constant names are no longer matched against a class.
+
+## [0.13.0] - 2026-12-11
 
 ### Fixed
 
