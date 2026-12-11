@@ -6,7 +6,6 @@ namespace Vusys\Exocomp\Inference;
 
 use PhpParser\Node;
 use PhpParser\Node\Identifier;
-use PhpParser\NodeVisitor;
 use PhpParser\NodeVisitorAbstract;
 use Vusys\Exocomp\Analysis\Analyser;
 use Vusys\Exocomp\Analysis\AnonymousClass;
@@ -21,7 +20,9 @@ use Vusys\Exocomp\Symbol\SymbolKind;
 use Vusys\Exocomp\Symbol\SymbolRef;
 
 /**
- * Finds every reference to one symbol in one file, and says how sure it is about each.
+ * Finds every reference to one member or function in one file, and says how sure it is about
+ * each. A class is found by its name alone, from the names {@see
+ * \Vusys\Exocomp\Analysis\NameSiteCollector} keeps.
  *
  * The interesting work is not finding the name — grep does that — it is the two judgements
  * either side of it. A same-named method on an unrelated class is *not* a reference and must be
@@ -36,11 +37,6 @@ final class ReferenceScanner extends NodeVisitorAbstract
     private array $references = [];
 
     private string $namespace = '';
-
-    private ?Node\Name $namespaceName = null;
-
-    /** @var array<int, true> the names of functions and constants, which no class alias reaches */
-    private array $notClasses = [];
 
     /** @var list<string> */
     private array $classes = [];
@@ -60,8 +56,6 @@ final class ReferenceScanner extends NodeVisitorAbstract
     private ?SymbolKind $targetKind = null;
 
     private bool $targetKindResolved = false;
-
-    private ?bool $targetIsFunction = null;
 
     private ?Members $members = null;
 
@@ -88,6 +82,14 @@ final class ReferenceScanner extends NodeVisitorAbstract
     {
         $this->track($node);
 
+        // A function is found by its name. Only a member's receiver needs typing, and tracking
+        // the type of every variable in a file is most of the cost of reading it.
+        if (! $this->target->hasMember()) {
+            $this->functionReference($node);
+
+            return null;
+        }
+
         if ($node instanceof Node\Stmt) {
             $this->types->observeAnnotation($node, $this->scope, $this->analysis->imports);
         }
@@ -101,31 +103,16 @@ final class ReferenceScanner extends NodeVisitorAbstract
         }
 
         $this->types->enterNarrowing($node, $this->scope, $this->analysis->imports);
-
-        if ($this->target->hasMember()) {
-            $this->memberReference($node);
-
-            return null;
-        }
-
-        if ($this->targetIsFunction()) {
-            $this->functionReference($node);
-
-            return null;
-        }
-
-        if ($this->classReference($node)) {
-            // The name inside a `use` statement is the same reference as the statement itself.
-            // Counting both would double every import in the answer.
-            return NodeVisitor::DONT_TRAVERSE_CHILDREN;
-        }
+        $this->memberReference($node);
 
         return null;
     }
 
     public function leaveNode(Node $node): null
     {
-        $this->types->leaveNarrowing($node, $this->scope);
+        if ($this->target->hasMember()) {
+            $this->types->leaveNarrowing($node, $this->scope);
+        }
 
         if ($node instanceof Node\Stmt\ClassLike) {
             array_pop($this->classes);
@@ -170,7 +157,10 @@ final class ReferenceScanner extends NodeVisitorAbstract
         if ($node instanceof Node\FunctionLike) {
             $this->functions[] = $this->functionName($node);
             $this->enclosing[] = $this->scope;
-            $this->scope = $this->scopeFor($node, $this->scope);
+
+            if ($this->target->hasMember()) {
+                $this->scope = $this->scopeFor($node, $this->scope);
+            }
         }
     }
 
@@ -191,63 +181,6 @@ final class ReferenceScanner extends NodeVisitorAbstract
         }
 
         return null;
-    }
-
-    /**
-     * A reference to the class itself: every position where its name appears, resolved.
-     *
-     * The name resolver has already turned imported short names, relative names and aliases
-     * into fully-qualified ones, which is the half a textual search cannot do — `use Acme\Http
-     * \Client as HttpClient` means every later `HttpClient` is a reference to something whose
-     * name never appears near it.
-     */
-    private function classReference(Node $node): bool
-    {
-        if ($node instanceof Node\UseItem) {
-            if (strcasecmp($node->name->toString(), $this->target->owner) === 0) {
-                $this->record($node, 'import', Confidence::Resolved, 'use statement');
-            }
-
-            return true;
-        }
-
-        // `namespace App\Server\Proxy;` declares a namespace; it does not mention the class
-        // `App\Server\Proxy` beside it, and renaming that class must not rewrite it.
-        if ($node instanceof Node\Stmt\Namespace_) {
-            $this->namespaceName = $node->name;
-        }
-
-        if ($node instanceof Node\Expr\FuncCall || $node instanceof Node\Expr\ConstFetch) {
-            $this->notClasses[spl_object_id($node->name)] = true;
-        }
-
-        if (! $node instanceof Node\Name || $node === $this->namespaceName) {
-            return false;
-        }
-
-        $resolved = Analyser::resolvedName($node);
-
-        if (strcasecmp($resolved, $this->target->owner) === 0) {
-            $this->record($node, 'name', Confidence::Resolved, 'resolved name');
-
-            return false;
-        }
-
-        // `\MailHelper` where Laravel aliases it to the target. The name written is the alias's,
-        // so renaming the class does not rewrite it: never more than `inferred`.
-        $alias = isset($this->notClasses[spl_object_id($node)]) ? null : $this->types->aliased($resolved);
-
-        if ($alias instanceof ResolvedType && strcasecmp((string) $alias->fqn, $this->target->owner) === 0) {
-            $this->record($node, 'name', Confidence::weakest($alias->confidence, Confidence::Inferred), $alias->reason);
-        }
-
-        return false;
-    }
-
-    private function targetIsFunction(): bool
-    {
-        return $this->targetIsFunction ??= ! $this->graph->classLike($this->target->owner) instanceof SymbolRecord
-            && $this->graph->function($this->target->owner) instanceof SymbolRecord;
     }
 
     /**

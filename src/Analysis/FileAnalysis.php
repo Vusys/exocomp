@@ -18,6 +18,7 @@ final readonly class FileAnalysis
      * @param  list<string>  $namespaces  declared namespaces, in source order; "" is the global one
      * @param  list<AnonymousClass>  $anonymousClasses  present but unaddressable, reported rather than hidden
      * @param  list<string>  $referencedNames  every name the file mentions, for narrowing corpus-wide searches
+     * @param  array<string, list<array{string, string, int, int, string, string}>>|null  $nameSites  every class name it writes, when asked for ({@see NameSiteCollector})
      */
     public function __construct(
         public SourceFile $file,
@@ -26,6 +27,7 @@ final readonly class FileAnalysis
         public array $namespaces = [],
         public array $anonymousClasses = [],
         public array $referencedNames = [],
+        public ?array $nameSites = null,
     ) {}
 
     /**

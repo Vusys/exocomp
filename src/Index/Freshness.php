@@ -134,7 +134,7 @@ final class Freshness
 
         try {
             if (! $this->store->hasBlob($hash)) {
-                $facts = FileFacts::from((new Analyser)->analyse(SourceFile::fromPath($absolute, $path)));
+                $facts = FileFacts::from((new Analyser)->analyse(SourceFile::fromPath($absolute, $path), nameSites: true));
                 $this->store->putBlob($hash, $facts);
             }
 
