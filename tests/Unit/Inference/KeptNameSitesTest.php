@@ -100,6 +100,22 @@ final class KeptNameSitesTest extends TestCase
     }
 
     /**
+     * `mail()` called in `namespace App\Misc` resolves to `App\Misc\mail`, which differs from the
+     * class only in case, as Bagisto's `core()` does from `Webkul\Core\Core`. A function's name is
+     * not the class's, and a rename must not rewrite it.
+     */
+    public function test_a_function_call_spelled_like_the_class_is_not_a_reference_to_it(): void
+    {
+        $this->project(['app/Misc/Mailer.php' => "<?php\nnamespace App\\Misc;\nclass Mailer\n{\n    public function send(): void { mail(); }\n}\n"]);
+        $this->exocomp(['index', '--warm']);
+
+        $run = $this->exocomp(['references-to', 'App\Misc\Mail', '--json']);
+
+        $this->assertSame([], $this->sites($run));
+        $this->assertSame(1, $run->exitCode, $run->output);
+    }
+
+    /**
      * @param  array<string, string>  $files
      */
     private function project(array $files): void

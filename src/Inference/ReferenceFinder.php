@@ -263,11 +263,11 @@ final class ReferenceFinder
      */
     private function nameSitesOf(string $contents, string $path, ?Closure $compile = null): array
     {
-        $hash = ($compile === null ? '' : 'blade:').hash('xxh128', $contents);
+        $hash = ($compile instanceof Closure ? 'blade:' : '').hash('xxh128', $contents);
         $sites = $this->index->store->nameSites($hash);
 
         if ($sites === null) {
-            $php = $compile === null ? $contents : $compile($contents);
+            $php = $compile instanceof Closure ? $compile($contents) : $contents;
             $sites = $this->analyser->analyse(SourceFile::fromString($php, $path), nameSites: true)->nameSites ?? [];
             $this->index->store->putNameSites($hash, $sites);
         }
