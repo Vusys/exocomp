@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-11
+
 ### Fixed
 
 - **A class's ancestry is followed through `vendor/` without indexing it** (#129, #128). `App\Models\User extends Authenticatable`, which extends `Model` in `vendor/`, so with only the source roots indexed `subclasses 'Illuminate\Database\Eloquent\Model'` left `User` out, `subclasses 'Filament\Widgets\Widget'` found 1 of filament-demo's 20 widgets, and `implementors 'Filament\Schemas\Contracts\HasSchemas'` found none, all exit 0 or 1 with nothing to say a level had not been walked. Each class a project class extends, implements or uses that the index does not hold is now placed through Composer's autoload map and its file read for its own parents, and so on up; a PHP built-in is read by reflection, and a Laravel class alias (`class Foo extends \Eloquent`, #165) is followed to the class it names. The files read are kept in the cache and read again when they change; `index --warm` reads them, so the first question does not pay for it (about 4 s on Invoice Ninja's 200, 1.5 s on Coolify's). In filament-demo, `Widget` has 20 subclasses, `Filament\Pages\Page` 48 where it had 1, and `HasSchemas` 82 implementors; among `Model`'s subclasses, Coolify gains `User` and `PersonalAccessToken`, FreeScout `User` and `ActivityLog`, Invoice Ninja five models (`User`, `ClientContact`, `CompanyUser`, …) and Snipe-IT three. `implementors` and the other two also take a built-in name, such as `Throwable`.
