@@ -230,6 +230,8 @@ final class CallScanner extends NodeVisitorAbstract
             return new GateCheck(null, null, Confidence::Textual, 'an authorization check whose ability is not a literal, so which policy method runs is not known');
         }
 
+        $abilityName = $ability->value->value;
+
         $value = $subject->value instanceof Node\Expr\Array_ ? ($subject->value->items[0]->value ?? null) : $subject->value;
         $class = $value instanceof Node\Expr ? LiteralValue::className($value) : null;
         $type = match (true) {
@@ -239,11 +241,11 @@ final class CallScanner extends NodeVisitorAbstract
         };
 
         if (! $type->isKnown()) {
-            return new GateCheck($ability->value->value, null, Confidence::Textual, sprintf('an authorization check for "%s" on something whose type is not known, so which policy runs is not known', $ability->value->value));
+            return new GateCheck($abilityName, null, Confidence::Textual, sprintf('an authorization check for "%s" on something whose type is not known, so which policy runs is not known', $abilityName));
         }
 
         return new GateCheck(
-            ability: $ability->value->value,
+            ability: $abilityName,
             subject: (string) $type->fqn,
             confidence: $knownReceiver ? $type->confidence : Confidence::Inferred,
             reason: $type->reason,
