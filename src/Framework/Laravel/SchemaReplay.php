@@ -105,6 +105,11 @@ final class SchemaReplay
 
     private int $migrationsRead = 0;
 
+    /** @var array<string, true> the migrations a dump records as run, by name */
+    private array $recorded = [];
+
+    private int $migrationsSkipped = 0;
+
     private int $unattributed = 0;
 
     private int $unreadableNames = 0;
@@ -134,6 +139,10 @@ final class SchemaReplay
     {
         foreach (SchemaDump::read($absolute, $path) as $name => $table) {
             $this->tables[$name] = $table;
+        }
+
+        foreach (SchemaDump::recordedMigrations($absolute) as $migration) {
+            $this->recorded[$migration] = true;
         }
 
         $this->dumps[] = $path;
@@ -168,6 +177,13 @@ final class SchemaReplay
         usort($files, static fn (string $a, string $b): int => [basename($a), $a] <=> [basename($b), $b]);
 
         foreach ($files as $absolute) {
+            // Already in the dump: the migrator loads it and runs only what it does not record.
+            if (isset($this->recorded[basename($absolute, '.php')])) {
+                $this->migrationsSkipped++;
+
+                continue;
+            }
+
             $this->readMigration($absolute, $displayPath($absolute));
         }
 
@@ -200,6 +216,12 @@ final class SchemaReplay
     public function migrationsRead(): int
     {
         return $this->migrationsRead;
+    }
+
+    /** The migrations not replayed because a dump records them as run. */
+    public function migrationsSkipped(): int
+    {
+        return $this->migrationsSkipped;
     }
 
     /**

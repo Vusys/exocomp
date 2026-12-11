@@ -218,7 +218,7 @@ final class SchemaCommand extends IndexedFrameworkCommand
     }
 
     /**
-     * @param  array{kind: string, columns: list<string>, path: string, line: int, name?: string}  $index
+     * @param  array{kind: string, columns: list<string>, path: string, line: int, name?: string, references?: string}  $index
      */
     private function indexRow(Table $table, array $index, int $width): Row
     {
@@ -228,9 +228,9 @@ final class SchemaCommand extends IndexedFrameworkCommand
             column: null,
             fqn: null,
             kind: 'index',
-            text: rtrim(sprintf('%s  %-10s %s   %s', str_pad(Address::of($index['path'], $index['line']), $width), $index['kind'], implode(', ', $index['columns']), $index['name'] ?? '')),
+            text: rtrim(sprintf('%s  %-10s %s   %s', str_pad(Address::of($index['path'], $index['line']), $width), $index['kind'], implode(', ', $index['columns']), isset($index['references']) ? '(→ '.$index['references'].')' : $index['name'] ?? '')),
             confidence: Confidence::Inferred,
-            extra: ['table' => $table->name, 'index' => $index['kind'], 'columns' => implode(',', $index['columns'])] + (isset($index['name']) ? ['name' => $index['name']] : []),
+            extra: ['table' => $table->name, 'index' => $index['kind'], 'columns' => implode(',', $index['columns'])] + (isset($index['name']) ? ['name' => $index['name']] : []) + (isset($index['references']) ? ['references' => $index['references']] : []),
             carriesAddress: true,
         );
     }
@@ -243,7 +243,8 @@ final class SchemaCommand extends IndexedFrameworkCommand
     private function provenance(SchemaReplay $schema): array
     {
         $sources = $schema->dumps();
-        $sources[] = sprintf('%d migrations', $schema->migrationsRead());
+        $sources[] = sprintf('%d migrations', $schema->migrationsRead())
+            .($schema->migrationsSkipped() === 0 ? '' : sprintf(', skipping the %d %s as run', $schema->migrationsSkipped(), count($schema->dumps()) === 1 ? 'the dump records' : 'the dumps record'));
 
         return [sprintf(
             'reconstructed from %s; this is the source\'s account of the schema, not the database\'s',
