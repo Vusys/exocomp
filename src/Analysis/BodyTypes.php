@@ -135,6 +135,7 @@ final readonly class BodyTypes
     public function elementsOf(Stmt\ClassLike $class, string $classFqn, array $imports): array
     {
         $found = [];
+        $classTemplates = null;
 
         foreach ($class->stmts as $statement) {
             if ($statement instanceof Stmt\Property) {
@@ -150,11 +151,15 @@ final readonly class BodyTypes
             }
 
             $docblock = $statement->getDocComment()?->getText() ?? '';
-            $classTemplates = $this->docblocks->templates($class->getDocComment()?->getText() ?? '');
-            $templates = [...$classTemplates, ...$this->docblocks->templates($docblock)];
+            // Parsed once per class, not once per member: a framework class's docblock runs to
+            // hundreds of `@method` lines, and re-reading it for each member was most of the cost
+            // of loading one (#141).
+            $classTemplates ??= $this->docblocks->templates($class->getDocComment()?->getText() ?? '');
+            $ownTemplates = $this->docblocks->templates($docblock);
+            $templates = [...$classTemplates, ...$ownTemplates];
             // `@return list<TModel>`, TModel the class's last template: a list of what the
             // receiver holds, filled in at the call. Any other template is no class at all.
-            $held = $tag === 'return' && $classTemplates !== [] && ! in_array($classTemplates[array_key_last($classTemplates)], $this->docblocks->templates($docblock), true)
+            $held = $tag === 'return' && $classTemplates !== [] && ! in_array($classTemplates[array_key_last($classTemplates)], $ownTemplates, true)
                 ? $classTemplates[array_key_last($classTemplates)]
                 : null;
             $elements = [];

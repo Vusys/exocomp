@@ -66,6 +66,9 @@ final class LaravelEdges
     /** @var array<string, ?DispatchEdge> */
     private array $policies = [];
 
+    /** @var array<string, bool> display path to whether it could register a listener */
+    private array $registrars = [];
+
     /** @var ?array<string, true> */
     private ?array $facadesInCorpus = null;
 
@@ -626,14 +629,36 @@ final class LaravelEdges
         }
 
         // Every event provider too: its `$listen` may name the event as a quoted string (#166).
-        $paths = array_values(array_unique([
+        // Only a file that could register a listener is worth parsing (#141): a model event's
+        // short name is the model's, which hundreds of files mention.
+        $paths = array_values(array_filter(array_unique([
             ...$this->store->pathsMentioning($this->project->root, [Dispatched::shortName($class)]),
             ...$this->store->pathsMentioning($this->project->root, ['EventServiceProvider']),
-        ]));
+        ]), $this->couldRegister(...)));
 
         return $this->receivers[$key] = new DispatchReader($this->source)
             ->read($class, $paths, fn (string $path): string => $this->project->path($path))
             ->receivers();
+    }
+
+    /**
+     * Whether a file could register a receiver as {@see DispatchReader} finds them: a `$listen`
+     * or `$subscribe` property, a `::listen()` or `::subscribe()` call, or a typed handler in a
+     * `Listeners` directory. Anything else need not be parsed. Remembered for the walk, which
+     * asks it of the same files for every event of the same model.
+     */
+    private function couldRegister(string $path): bool
+    {
+        if (str_contains('/'.$path, '/Listeners/')) {
+            return true;
+        }
+
+        if (! isset($this->registrars[$path])) {
+            $contents = (string) @file_get_contents($this->project->path($path));
+            $this->registrars[$path] = stripos($contents, 'listen') !== false || stripos($contents, 'subscribe') !== false;
+        }
+
+        return $this->registrars[$path];
     }
 
     /**
