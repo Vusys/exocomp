@@ -6,6 +6,7 @@ namespace Vusys\Exocomp\Index;
 
 use PhpParser\PhpVersion;
 use Vusys\Exocomp\Console\Application;
+use Vusys\Exocomp\Framework\Laravel\ClassAliases;
 use Vusys\Exocomp\Project\AutoloadMap;
 use Vusys\Exocomp\Project\Project;
 
@@ -26,6 +27,8 @@ final class Index
     private ?SymbolGraph $graph = null;
 
     private ?Freshness $freshnessChecker = null;
+
+    private ?Ancestry $ancestry = null;
 
     private function __construct(
         private readonly Project $project,
@@ -110,7 +113,15 @@ final class Index
             $this->store,
             $this->project->root,
             $validate ? $this->freshness($includeVendor) : null,
+            $this->ancestry(),
         );
+    }
+
+    private function ancestry(): Ancestry
+    {
+        $aliases = new ClassAliases($this->project);
+
+        return $this->ancestry ??= new Ancestry($this->store, $this->project, $this->map, static fn (string $name): ?string => $aliases->of($name)?->fqn);
     }
 
     public function freshness(bool $includeVendor = false): Freshness
@@ -130,7 +141,14 @@ final class Index
      */
     public function sync(bool $includeVendor = false, bool $dropVendor = false): IndexReport
     {
-        return new Indexer($this->store)->sync($this->project, $this->roots($includeVendor, $dropVendor));
+        $report = new Indexer($this->store)->sync($this->project, $this->roots($includeVendor, $dropVendor));
+
+        // The classes the project inherits from outside it are read now, so the first question
+        // about a hierarchy does not pay for them.
+        $this->ancestry()->forget();
+        $this->ancestry()->unreadable();
+
+        return $report;
     }
 
     /**

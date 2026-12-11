@@ -57,8 +57,9 @@ final class FacadeRebindTest extends TestCase
         $this->assertSame(0, $replace->exitCode, $replace->errors);
         $this->assertSame(['method', 'App\Services\AppTranslator::replace', 'app/Services/AppTranslator.php', 7, 'inferred', null], $this->rows($replace)[1]);
 
-        // `bindings` lists both, and says which one is replaced.
-        $bindings = $this->exocomp(['bindings', 'translator', '--json']);
+        // `bindings` lists both once the framework's provider is indexed, and says which one is
+        // replaced.
+        $bindings = $this->exocomp(['bindings', 'translator', '--json'], vendor: true);
 
         $this->assertSame(0, $bindings->exitCode, $bindings->errors);
         $this->assertSame([
@@ -125,7 +126,8 @@ final class FacadeRebindTest extends TestCase
             self::APP_PROVIDER,
         ));
 
-        $run = $this->exocomp(['facade', 'Lang::get', '--json']);
+        // The framework's binding is the other candidate, so its provider has to be read.
+        $run = $this->exocomp(['facade', 'Lang::get', '--json'], vendor: true);
 
         $this->assertSame(3, $run->exitCode, $run->errors);
         $this->assertSame(
@@ -221,14 +223,17 @@ final class FacadeRebindTest extends TestCase
     }
 
     /**
-     * Run with dependencies indexed, as the issue does: the application provider extends a
-     * framework provider, and is not found as one without it (#128).
+     * Only the source roots are indexed unless asked: the application provider extends a
+     * framework provider, which is followed through Composer's autoload map (#128). The
+     * framework's own provider is read only with dependencies indexed.
      *
      * @param  list<string>  $arguments
      */
-    private function exocomp(array $arguments): Run
+    private function exocomp(array $arguments, bool $vendor = false): Run
     {
-        Cli::inProject($this->project(), ['index', '--warm', '--vendor']);
+        if ($vendor) {
+            Cli::inProject($this->project(), ['index', '--warm', '--vendor']);
+        }
 
         return Cli::inProject($this->project(), $arguments);
     }

@@ -17,6 +17,7 @@ use Vusys\Exocomp\Output\Row;
 use Vusys\Exocomp\Output\Section;
 use Vusys\Exocomp\Project\AmbiguousName;
 use Vusys\Exocomp\Project\SymbolNotFound;
+use Vusys\Exocomp\Symbol\Confidence;
 use Vusys\Exocomp\Symbol\Identifier;
 use Vusys\Exocomp\Symbol\SymbolKind;
 use Vusys\Exocomp\Symbol\SymbolRef;
@@ -37,6 +38,8 @@ abstract class RelationCommand extends IndexedCommand
         $this
             ->addArgument('name', InputArgument::REQUIRED, 'The class, interface or trait to look for users of')
             ->addOption('direct', null, InputOption::VALUE_NONE, 'Only immediate relations, not the whole subtree');
+
+        $this->addUnresolvedOption();
     }
 
     /**
@@ -98,20 +101,65 @@ abstract class RelationCommand extends IndexedCommand
         $recursive = ! $this->boolOption($input, 'direct');
         $records = $this->relatives($graph, $fqn, $recursive);
         $records = [...$records, ...$this->anonymousRelatives($graph, $context, [$fqn, ...array_map(static fn (SymbolRecord $record): string => $record->fqn, $recursive ? $records : [])], $recursive)];
-        $width = $this->addressWidth($records);
+        // A class that cannot be read is outside the application, and nothing outside the
+        // application extends a class of its own, so only a subject outside it can be missed.
+        $undecided = $recursive && (! $subject instanceof SymbolRecord || str_starts_with($subject->path, 'vendor/'))
+            ? $this->undecided($graph, $records)
+            : [];
+        $width = $this->addressWidth([...$records, ...array_column($undecided, 0)]);
 
         [$kept, $elided] = $context->budget->apply(array_map(
             fn (SymbolRecord $record): Row => $this->located($record, $width, '   '.$record->kind->value),
             $records,
         ));
 
+        [$unresolved, $groups] = $this->unresolvedBlock(array_map(
+            function (array $pair) use ($width): Row {
+                $reason = sprintf('%s is not indexed, built in, an alias, or anywhere Composer would place it', $pair[1]);
+                $row = $this->located($pair[0], $width, '   '.$reason);
+
+                return new Row($row->file, $row->line, $row->column, $row->fqn, $row->kind, $row->text, Confidence::Textual, $reason, $row->extra, true);
+            },
+            $undecided,
+        ), $input);
+
         return new Result(
             header: sprintf('%d %s of %s', count($records), $this->noun(count($records)), $fqn).$this->breakdown($records),
             sections: [new Section('', $kept)],
+            unresolvedTitle: 'not decided: the ancestry runs into a class that cannot be read',
+            unresolved: $unresolved,
             elided: $elided,
             notes: [...$notes, ...$context->notes()],
             found: $records !== [],
+            unresolvedGroups: $groups,
+            complete: $undecided === [],
         );
+    }
+
+    /**
+     * The classes not listed whose ancestry could not be followed to its end, each with the
+     * class it stops at: any of them may be one of the relatives.
+     *
+     * @param  list<SymbolRecord>  $records
+     * @return list<array{SymbolRecord, string}>
+     */
+    private function undecided(SymbolGraph $graph, array $records): array
+    {
+        $listed = array_fill_keys(array_map(static fn (SymbolRecord $record): string => Identifier::fold($record->fqn), $records), true);
+        $undecided = [];
+
+        foreach ($graph->unreadableAncestors($this->edges()) as $name => $stopped) {
+            foreach ($stopped as $record) {
+                $key = Identifier::fold($record->fqn);
+
+                if (! isset($listed[$key])) {
+                    $listed[$key] = true;
+                    $undecided[] = [$record, $name];
+                }
+            }
+        }
+
+        return $undecided;
     }
 
     /**
@@ -226,6 +274,14 @@ abstract class RelationCommand extends IndexedCommand
         } catch (AmbiguousName $ambiguous) {
             throw $ambiguous;
         } catch (SymbolNotFound) {
+            $name = ltrim($ref->owner, '\\');
+
+            // `Throwable`, `JsonSerializable`: PHP declares them, and the classes that inherit
+            // them through a built-in parent are followed by reflection.
+            if ((class_exists($name, false) || interface_exists($name, false)) && new \ReflectionClass($name)->isInternal()) {
+                return new \ReflectionClass($name)->getName();
+            }
+
             throw new SymbolNotFound($ref->owner, sprintf(
                 '"%s" is not a class, interface or trait in the index, and Composer cannot place it either — check the name with: exocomp locate %s',
                 $ref->owner,

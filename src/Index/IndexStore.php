@@ -439,6 +439,32 @@ final class IndexStore
     }
 
     /**
+     * The parents, interfaces and traits indexed classes name that the index does not declare.
+     *
+     * @return list<string>
+     */
+    public function unindexedTargets(string $root): array
+    {
+        $statement = $this->prepare('unindexed_targets',
+            'SELECT DISTINCT e.to_fqn FROM edges e'
+            .' CROSS JOIN files f ON f.hash = e.hash AND f.root = :root'
+            .' WHERE NOT EXISTS (SELECT 1 FROM symbols s CROSS JOIN files g ON g.hash = s.hash AND g.root = :root'
+            ." WHERE s.lower_fqn = e.lower_to AND s.kind IN ('class', 'interface', 'trait', 'enum'))"
+            .' ORDER BY e.to_fqn');
+        $statement->execute(['root' => $root]);
+
+        $names = [];
+
+        foreach ($statement->fetchAll() as $row) {
+            if (is_array($row)) {
+                $names[] = $this->text($row['to_fqn']);
+            }
+        }
+
+        return $names;
+    }
+
+    /**
      * @return array{files: int, symbols: int, edges: int, blobs: int, failures: int, shared: int}
      */
     public function statistics(string $root): array
